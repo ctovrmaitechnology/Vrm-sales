@@ -284,11 +284,8 @@ async function createManualLeadController(req, res) {
     : Number(userIdValue);
   const textFields = [
     'full_name', 'whatsapp_number', 'facebook_url', 'linkedin_url',
-        address: getImportText(row, 'address'),
-        country: normalizeCountry(getImportText(row, 'country')),    'company_name', 'phone_number', 'role', 'source', 'status', 'note', 'address', 'country'
+    'company_name', 'phone_number', 'role', 'source', 'status', 'note', 'address', 'country'
   ];
-      };
-      if (!values.country) values.country = detectCountry({ address: values.address, phone: values.phone_number, whatsapp: values.whatsapp_number });
   const lead = Object.fromEntries(textFields.map((field) => [
     field,
     body[field] === undefined || body[field] === null
