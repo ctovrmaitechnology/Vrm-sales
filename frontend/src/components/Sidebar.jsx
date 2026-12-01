@@ -11,9 +11,8 @@ import {
   PhoneCall,
   BarChart3,
   Search, 
-  ShieldCheck, 
+  ShieldCheck,
   ChevronDown,
-  
   LogOut,
   Moon,
   Sun,
@@ -21,7 +20,7 @@ import {
 import { useApp } from './AppContext';
 import { clearSession, getUser, ROLE_LABELS } from '../utils/auth';
 
-const Sidebar = ({ collapsed = false, onToggle }) => {
+const Sidebar = ({ collapsed = false }) => {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { theme, toggleTheme } = useApp();
   const navigate = useNavigate();
@@ -56,7 +55,6 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
     { path: '/app/company', label: 'Company', icon: <Building2 size={20} /> },
     { path: '/app/insights', label: 'Insights', icon: <BarChart3 size={20} /> },
     { path: '/app/users', label: 'Users', icon: <Users size={20} /> },
-
     { path: '/app/RocketReach', label: 'Lead Finder', icon: <Search size={20} /> },
     { path: '/app/access', label: 'Access Control', icon: <ShieldCheck size={20} />, superOnly: true },
   ].filter((item) => !item.superOnly || currentUser?.role === 'super_admin');
@@ -77,7 +75,6 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
               }}
             />
           </div>
-                  
                     <div className="sidebar-brand-text" style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.15 }}>
               VRM
@@ -107,12 +104,23 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
         </nav>
       </div>
 
-      {/* User Profile & Theme Section at bottom of Sidebar */}
-      <div ref={userMenuRef} style={{ padding: '1rem', borderTop: '1px solid rgba(214, 228, 246, 0.9)', position: 'relative' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+      {/* Bottom of sidebar: theme button (fixed, above the avatar) + user profile */}
+      <div ref={userMenuRef} className="sidebar-bottom" style={{ borderTop: '1px solid rgba(214, 228, 246, 0.9)', position: 'relative' }}>
+        <button
+          type="button"
+          className="sidebar-theme-btn"
+          onClick={toggleTheme}
+          title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          aria-label="Toggle theme"
+        >
+          {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
+        </button>
+
+        <div className="sidebar-bottom-row" style={{ display: 'flex', alignItems: 'center' }}>
           {/* User Profile Pill */}
           <button
             type="button"
+            className="sidebar-user-pill"
             onClick={() => setUserMenuOpen((prev) => !prev)}
             style={{
               display: 'flex',
@@ -145,9 +153,9 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
               justifyContent: 'center',
               flexShrink: 0,
             }}>
-                           {displayName.trim().charAt(0).toUpperCase() || 'U'}
+              {displayName.trim().charAt(0).toUpperCase() || 'U'}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, flex: 1, overflow: 'hidden' }}>
+            <div className="sidebar-user-text" style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, flex: 1, overflow: 'hidden' }}>
               <span style={{ fontSize: '0.875rem', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {displayName}
               </span>
@@ -156,6 +164,7 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
               </span>
             </div>
             <ChevronDown
+              className="sidebar-user-chevron"
               size={15}
               color="#64748b"
               style={{
@@ -165,35 +174,12 @@ const Sidebar = ({ collapsed = false, onToggle }) => {
               }}
             />
           </button>
-
-          {/* Theme Toggle Button */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 38,
-              height: 38,
-              borderRadius: '12px',
-              background: '#ffffff',
-              border: '1px solid rgba(220, 234, 250, 0.95)',
-              color: '#64748b',
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(180, 205, 235, 0.16)',
-              flexShrink: 0,
-              transition: 'all 0.15s ease',
-            }}
-            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-          >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
         </div>
 
         {/* Dropdown Menu (Opens upwards from sidebar bottom) */}
         {userMenuOpen && (
           <div
+            className="sidebar-user-menu"
             style={{
               position: 'absolute',
               bottom: 'calc(100% + 6px)',

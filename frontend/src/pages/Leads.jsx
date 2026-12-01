@@ -2,6 +2,8 @@ import { useMemo, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Eye,
+  Download,
+  Globe,
   ExternalLink,
   Pencil,
   Plus,
@@ -112,6 +114,8 @@ const formatLeadDateTime = (value) => {
   return { dateStr: `${day} ${month} ${year},`, timeStr };
 };
 
+const COUNTRY_OPTIONS = ['India', 'Malaysia', 'Singapore', 'France', 'United Kingdom', 'Canada', 'Australia', 'Philippines', 'South Africa', 'United Arab Emirates', 'Netherlands', 'Ireland', 'Germany', 'Italy'];
+
 const LEAD_FIELDS = [
   { name: 'full_name', label: 'Full name', required: true, placeholder: 'e.g. Alex Johnson' },
   { name: 'email', label: 'Email', type: 'email', placeholder: 'alex@company.com' },
@@ -124,6 +128,7 @@ const LEAD_FIELDS = [
   { name: 'source', label: 'Source', required: true, placeholder: 'e.g. Recruitment, Real Estate' },
   { name: 'note', label: 'Note', multiline: true, placeholder: 'Add background notes or context...', fullWidth: true },
   { name: 'address', label: 'Address', multiline: true, placeholder: 'City, State, Country...', fullWidth: true },
+  { name: 'country', label: 'Country', select: true, options: ['', ...COUNTRY_OPTIONS] },
 ];
 
 const EMPTY_LEAD = {
@@ -148,12 +153,107 @@ const LEAD_STATUS_OPTIONS = [
   { value: 'interested', label: 'Interested' },
   { value: 'not_interested', label: 'Not interested' },
   { value: 'converted', label: 'Converted' },
+  { value: 'invalid_number', label: 'Invalid number' },
+  { value: 'refer_someone', label: 'Refer someone' },
+  { value: 'call_not_attended', label: 'Call not attended' },
 ];
+const LINKEDIN_STATUS_OPTIONS = [
+  { value: 'connect_sent', label: 'Connect request sent' },
+  { value: 'accepted', label: 'Request accepted' },
+  { value: 'message_sent', label: 'Message sent' },
+];
+const LINKEDIN_STATUS_STYLES = {
+  '': { background: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1' },
+  connect_sent: { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' },
+  accepted: { background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' },
+  message_sent: { background: '#faf5ff', color: '#7e22ce', border: '1px solid #e9d5ff' },
+};
+const LI_NAME = (lead) => String(lead?.full_name || '').trim().split(/\s+/)[0] || 'there';
+const LI_MESSAGES = {
+  general: {
+    title: 'Recommended first message (general)',
+    text: `Hi [Name],
+
+I came across your profile and wanted to connect.
+
+I'm reaching out from VRM AI Technology, where we develop AI-powered solutions to simplify business operations, improve productivity, and automate everyday processes.
+
+We have a few interesting solutions across hiring automation, workforce management, and employee communication training.
+
+I'd love to give you a quick walkthrough of one or two solutions that might be relevant to your organisation. No commitment at all — just an opportunity to explore what's possible.
+
+Would you be open to a brief demo?`,
+  },
+  short: {
+    title: 'Shorter and more casual version',
+    text: `Hi [Name],
+
+Greetings from VRM AI Technology!
+
+We develop AI-powered business solutions that help organisations automate processes and improve efficiency.
+
+I'd love to introduce you to some of our solutions through a quick demo. There is no sales commitment — just a chance to see whether anything could be useful for your team.
+
+Would you be open to a brief walkthrough?`,
+  },
+  it: {
+    title: 'IT companies',
+    text: `Hi [Name],
+
+We at VRM AI Technology develop AI solutions for IT organisations, particularly in recruitment automation and bench management.
+
+I thought it might be worth introducing our Workflow SI and Bench to Deploy platforms.
+
+Would you be open to a short demo? It might give you a few ideas on how AI could simplify your existing processes. No obligation at all.`,
+  },
+  bpo: {
+    title: 'BPO / Call centres',
+    text: `Hi [Name],
+
+I'm reaching out from VRM AI Technology. We have developed SI Buddy, a language and communication coaching platform designed to help employees improve their speaking skills through interactive AI conversations and real-time feedback.
+
+I thought this could be interesting for your employee training and development initiatives.
+
+Would you be open to a quick demo to see how it works?`,
+  },
+  recruitment: {
+    title: 'Recruitment / Staffing companies',
+    text: `Hi [Name],
+
+We at VRM AI Technology have developed Workflow SI, an end-to-end recruitment automation platform covering resume screening, AI interviews, video assessments, and coding evaluations.
+
+I'd love to show you a quick walkthrough so you can explore how it works and whether it could complement your existing recruitment process.
+
+Would you be open to a brief demo?`,
+  },
+  non_it: {
+    title: 'Non-IT companies',
+    text: `Hi [Name],
+
+I'm reaching out from VRM AI Technology. We build AI-powered solutions that help businesses simplify operations and improve workforce productivity.
+
+I'd love to introduce you to one of our solutions that could be relevant to your organisation.
+
+Would you be interested in a short, no-obligation demo?`,
+  },
+};
+const liSourceKey = (source) => {
+  const s = String(source || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  if (s === 'it') return 'it';
+  if (s === 'bpo') return 'bpo';
+  if (s === 'recruitment') return 'recruitment';
+  if (s === 'non it') return 'non_it';
+  return null;
+};
+const linkedinHref = (u) => (/^https?:\/\//i.test(String(u).trim()) ? String(u).trim() : `https://${String(u).trim()}`);
 const LEAD_STATUS_STYLES = {
   '': { background: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1' },
   interested: { background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' },
   not_interested: { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
   converted: { background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' },
+  invalid_number: { background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' },
+  refer_someone: { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' },
+  call_not_attended: { background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa' },
 };
 const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const formatFollowupDate = (iso) => {
@@ -267,6 +367,7 @@ const Leads = () => {
       note: item.note || '',
       email_status: item.email_status || 'not sent',
       address: item.address || '',
+      country: item.country || '',
       user_id: item.user_id != null ? String(item.user_id) : '',
     });
     setModalOpen(true);
@@ -397,6 +498,8 @@ const Leads = () => {
   const [calledFilter, setCalledFilter] = useState(''); // '' | 'called' | 'not_called'
   const [calledByUserFilter, setCalledByUserFilter] = useState(''); // userId string
     const [stageFilter, setStageFilter] = useState(''); // '' | interested | not_interested | followup | converted
+    const [countryFilter, setCountryFilter] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [phoneFilter, setPhoneFilter] = useState('');
   // Inline call-status row state: { [leadId]: { is_called, called_by_user_id, saving } }
   const [rowCallState, setRowCallState] = useState({});
@@ -452,6 +555,8 @@ const Leads = () => {
   const [followupSaving, setFollowupSaving] = useState(false);
   const [followupError, setFollowupError] = useState('');
   const [statusSavingId, setStatusSavingId] = useState(null);
+  const [liMsgLead, setLiMsgLead] = useState(null);
+  const [liCopied, setLiCopied] = useState('');
 
   const patchStatusFollowup = async (id, payload) => {
     const response = await fetch(apiUrl(`/api/manual-leads/${id}/status-followup`), {
@@ -471,6 +576,32 @@ const Leads = () => {
     setStatusSavingId(item.id);
     try {
       await patchStatusFollowup(item.id, { lead_status: value || null });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setStatusSavingId(null);
+    }
+  };
+
+  const copyLinkedinMessage = async (key, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch { /* ignore */ }
+      document.body.removeChild(ta);
+    }
+    setLiCopied(key);
+    setTimeout(() => setLiCopied(''), 1800);
+  };
+
+  const changeLinkedinStatus = async (item, value) => {
+    setStatusSavingId(item.id);
+    try {
+      await patchStatusFollowup(item.id, { linkedin_status: value || null });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -531,6 +662,7 @@ const Leads = () => {
   const filteredLeads = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     let list = leadTableFilters.filteredItems;
+    if (countryFilter) list = list.filter((item) => (item.country || '') === countryFilter);
 
     // Called / Not Called filter
     if (calledFilter === 'called') {
@@ -603,7 +735,7 @@ const Leads = () => {
     }
 
     return list;
-  }, [leadTableFilters.filteredItems, searchTerm, sortField, sortOrder, calledFilter, calledByUserFilter, phoneFilter, stageFilter]);
+  }, [leadTableFilters.filteredItems, searchTerm, sortField, sortOrder, calledFilter, calledByUserFilter, phoneFilter, stageFilter, countryFilter]);
 
   const leadPagination = useTablePagination(filteredLeads);
 
@@ -707,6 +839,35 @@ const Leads = () => {
   const totalPages = Math.max(1, Math.ceil(totalResults / leadPagination.pageSize));
   const pageNumbers = getPageList(leadPagination.page, totalPages);
 
+  // Downloads every lead that matches the current filters/search/sort (all pages, not just this page).
+  const exportLeads = async () => {
+    if (!filteredLeads.length) { setError('There are no leads to export.'); return; }
+    setExporting(true);
+    try {
+      const response = await fetch(apiUrl('/api/manual-leads/export'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: filteredLeads.map((item) => item.id) }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || 'Failed to export leads.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `leads-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="leads-page-container">
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%', marginBottom: '0.75rem' }}>
@@ -737,6 +898,14 @@ const Leads = () => {
             onClick={openAddModal}
           >
             Add Lead
+          </Button>
+          <Button
+            variant="secondary"
+            icon={<Download size={16} />}
+            onClick={exportLeads}
+            disabled={exporting}
+          >
+            {exporting ? 'Exporting...' : `Export (${filteredLeads.length})`}
           </Button>
         </div>
       </div>
@@ -924,6 +1093,22 @@ const Leads = () => {
               <option value="not_interested">Not Interested</option>
               <option value="followup">Follow up</option>
               <option value="converted">Converted</option>
+              <option value="invalid_number">Invalid number</option>
+              <option value="refer_someone">Refer someone</option>
+              <option value="call_not_attended">Call not attended</option>
+            </select>
+          </div>
+
+          {/* Country filter */}
+          <div className={`leads-filter-pill ${countryFilter ? 'active' : ''}`}>
+            <Globe size={15} color="#0f766e" />
+            <select
+              value={countryFilter}
+              onChange={(e) => { setCountryFilter(e.target.value); leadPagination.setPage(1); }}
+              className="leads-filter-select"
+            >
+              <option value="">All Countries</option>
+              {COUNTRY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
           
@@ -982,6 +1167,7 @@ const Leads = () => {
               setCalledByUserFilter('');
               setPhoneFilter('');
               setStageFilter('');
+              setCountryFilter('');
             }}
             className="leads-reset-btn"
             title="Reset filters"
@@ -1109,6 +1295,15 @@ const Leads = () => {
                 <th style={{ width: '8%', minWidth: '120px' }}>
                   <span className="wa-th-content">FOLLOW-UP</span>
                 </th>
+                <th style={{ width: '8%', minWidth: '110px' }}>
+                  <span className="wa-th-content">LINKEDIN</span>
+                </th>
+                <th style={{ width: '9%', minWidth: '160px' }}>
+                  <span className="wa-th-content">LINKEDIN STATUS</span>
+                </th>
+                <th style={{ width: '7%', minWidth: '120px' }}>
+                  <span className="wa-th-content">COUNTRY</span>
+                </th>
                 <th style={{ width: '7%' }} className="leads-th-sortable" onClick={() => handleSort('created_at')}>
                   <span className="wa-th-content">ADDED <span className="wa-sort-arrows">{sortField === 'created_at' ? (sortOrder === 'asc' ? '↑' : '↓') : '↑↓'}</span></span>
                 </th>
@@ -1125,13 +1320,13 @@ const Leads = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={superAdmin ? 14 : 13} style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#94a3b8', background: '#ffffff', borderRadius: '14px' }}>
+                  <td colSpan={superAdmin ? 16 : 15} style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#94a3b8', background: '#ffffff', borderRadius: '14px' }}>
                     Loading leads...
                   </td>
                 </tr>
               ) : manualLeadsQuery.error || usersQuery.error ? (
                 <tr>
-                  <td colSpan={superAdmin ? 14 : 13} role="alert" style={{ textAlign: 'center', color: '#b91c1c', padding: '3.5rem 1rem', background: '#ffffff', borderRadius: '14px' }}>
+                  <td colSpan={superAdmin ? 16 : 15} role="alert" style={{ textAlign: 'center', color: '#b91c1c', padding: '3.5rem 1rem', background: '#ffffff', borderRadius: '14px' }}>
                     {manualLeadsQuery.error?.message || usersQuery.error?.message}
                   </td>
                 </tr>
@@ -1309,6 +1504,52 @@ const Leads = () => {
                           );
                         })()}
                       </td>
+                      {/* LINKEDIN URL */}
+                      <td style={{ padding: '0.5rem 0.6rem', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                          {item.linkedin_url ? (
+                            <a
+                              href={linkedinHref(item.linkedin_url)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={item.linkedin_url}
+                              style={{ color: '#0a66c2', fontWeight: 600, fontSize: '0.8rem', textDecoration: 'none' }}
+                            >
+                              Open profile ↗
+                            </a>
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>-</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setLiMsgLead(item)}
+                            style={{ border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', borderRadius: '7px', padding: '1px 8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            Message
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* LINKEDIN STATUS */}
+                      <td style={{ padding: '0.5rem 0.6rem' }}>
+                        <select
+                          value={item.linkedin_status || ''}
+                          disabled={statusSavingId === item.id || item.read_only}
+                          onChange={(e) => changeLinkedinStatus(item, e.target.value)}
+                          style={{ fontSize: '0.76rem', fontWeight: 600, borderRadius: '7px', padding: '3px 6px', maxWidth: '150px', cursor: 'pointer', ...(LINKEDIN_STATUS_STYLES[item.linkedin_status || ''] || LINKEDIN_STATUS_STYLES['']) }}
+                        >
+                          <option value="">Select status</option>
+                          {LINKEDIN_STATUS_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
+                        </select>
+                      </td>
+
+                      {/* COUNTRY */}
+                      <td style={{ padding: '0.5rem 0.6rem', whiteSpace: 'nowrap', fontSize: '0.82rem' }}>
+                        {item.country || <span style={{ color: '#94a3b8' }}>-</span>}
+                      </td>
+
                       {/* ADDED */}
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -1407,7 +1648,7 @@ const Leads = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan={superAdmin ? 14 : 13} style={{ textAlign: 'center', color: '#64748b', padding: '3.5rem 1rem', background: '#ffffff', borderRadius: '14px' }}>
+                  <td colSpan={superAdmin ? 16 : 15} style={{ textAlign: 'center', color: '#64748b', padding: '3.5rem 1rem', background: '#ffffff', borderRadius: '14px' }}>
                     {searchTerm || leadTableFilters.hasFilters || calledFilter ? (
                       <div>
                         <p style={{ margin: 0, fontWeight: 500 }}>No leads match the selected filters.</p>
@@ -2098,6 +2339,58 @@ const Leads = () => {
           </div>
         </div>
       )}
+      {/* LinkedIn message helper */}
+      {liMsgLead && (() => {
+        const srcKey = liSourceKey(liMsgLead.source);
+        const keys = [...(srcKey ? [srcKey] : []), 'general', 'short'];
+        return (
+          <div
+            onClick={() => setLiMsgLead(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '1rem' }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ background: '#fff', borderRadius: '14px', padding: '1.25rem', width: '100%', maxWidth: '640px', maxHeight: '88vh', overflowY: 'auto', boxShadow: '0 20px 50px rgba(15,23,42,0.3)' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
+                <div>
+                  <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>LinkedIn message</h2>
+                  <p style={{ margin: '0.15rem 0 0.9rem', color: '#64748b', fontSize: '0.85rem' }}>
+                    {liMsgLead.full_name}{liMsgLead.role ? ` · ${liMsgLead.role}` : ''}{liMsgLead.source ? ` · ${liMsgLead.source}` : ''}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setLiMsgLead(null)} style={{ border: 'none', background: 'transparent', fontSize: '1.4rem', lineHeight: 1, cursor: 'pointer', color: '#64748b' }} aria-label="Close">×</button>
+              </div>
+              {liMsgLead.linkedin_url && (
+                <a href={linkedinHref(liMsgLead.linkedin_url)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginBottom: '0.9rem', color: '#0a66c2', fontWeight: 600, fontSize: '0.85rem', textDecoration: 'none' }}>
+                  Open LinkedIn profile ↗
+                </a>
+              )}
+              {keys.map((k, idx) => {
+                const text = LI_MESSAGES[k].text.replace(/\[Name\]/g, LI_NAME(liMsgLead));
+                return (
+                  <div key={k} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '0.8rem 0.9rem', marginBottom: '0.8rem', background: idx === 0 ? '#f0f9ff' : '#f8fafc' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.84rem', color: '#0f172a' }}>
+                        {LI_MESSAGES[k].title}{idx === 0 ? ' · best match' : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyLinkedinMessage(k, text)}
+                        style={{ border: '1px solid #bfdbfe', background: liCopied === k ? '#dcfce7' : '#eff6ff', color: liCopied === k ? '#15803d' : '#1d4ed8', borderRadius: '8px', padding: '0.25rem 0.8rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        {liCopied === k ? 'Copied ✓' : 'Copy'}
+                      </button>
+                    </div>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.82rem', lineHeight: 1.5, color: '#334155' }}>{text}</pre>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Follow-up Modal */}
       {followupLead && (
         <div

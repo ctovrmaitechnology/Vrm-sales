@@ -1,82 +1,198 @@
 /* ==========================================================================
    SHARED TABLE LAYOUT (all pages that use .wa-cards-table)
-   - the table scrolls inside its own box (vertical + horizontal)
-   - header row stays visible
-   - pagination bar stays pinned to the bottom of the screen
-   - opt-in sticky columns:  add a class to <table className="wa-cards-table ...">
-       sticky-first   -> first column sticky (Name / Company / Contact)
-       sticky-lead3   -> checkbox + S.NO + Name sticky (Leads page)
+   - table scrolls inside its own box (vertical + horizontal)
+   - header row stays visible, frozen columns are fully opaque (no bleed-through)
+   - pagination bar pinned to bottom
+   - opt-in sticky columns: sticky-first (first col) / sticky-lead3 (Leads page)
    ========================================================================== */
 
-.wa-table-container-wrapper {
-  display: flex;
-  flex-direction: column;
-}
+.wa-table-container-wrapper { display: flex; flex-direction: column; }
 
 .wa-cards-table-container {
-  max-height: calc(100vh - 520px);
-  min-height: 260px;
+  max-height: calc(100vh - 230px);
+  min-height: 420px;
   overflow: auto;
 }
+.wa-cards-table-container:has(.sticky-lead3) { max-height: calc(100vh - 200px); min-height: 520px; }
 
+/* ---------- compact rows (all tables) ---------- */
+.wa-cards-table { border-spacing: 0 3px; }
+.wa-cards-table tbody td { padding-top: 0.25rem; padding-bottom: 0.25rem; line-height: 1.2; }
+.wa-cards-table tbody td label { margin: 0; line-height: 1.1; font-size: 0.78rem; }
+.wa-cards-table tbody td select { height: 26px; min-height: 0; padding: 1px 6px; font-size: 0.78rem; }
+.wa-cards-table tbody td > div { gap: 2px; }
+
+/* ---------- header row: solid, always above scrolling rows ---------- */
 .wa-cards-table thead th {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: 20;
   background: var(--surface-sunken);
+  background-clip: padding-box;
+  box-shadow: 0 6px 0 0 var(--surface-sunken);   /* covers the gap under the header */
 }
 
 /* pagination bar pinned to bottom of the screen while the table is in view */
 .wa-table-footer {
   position: sticky;
   bottom: 0;
-  z-index: 6;
+  z-index: 60;
   background: var(--surface-sunken);
   border-top: 1px solid var(--border-soft);
   border-radius: 0 0 16px 16px;
 }
 
-/* ---- sticky first column (opt-in) ---- */
+/* ---------- sticky first column (opt-in) ---------- */
 .wa-cards-table.sticky-first th:nth-child(1),
 .wa-cards-table.sticky-first td:nth-child(1) {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  width: 200px;
-  min-width: 200px;
-  max-width: 200px;
+  position: sticky; left: 0; z-index: 15;
+  box-sizing: border-box;
+  width: 200px; min-width: 200px; max-width: 200px;
 }
-.wa-cards-table.sticky-first thead th:nth-child(1) { z-index: 4; }
-.wa-cards-table.sticky-first tbody td:nth-child(1) { background-color: var(--surface); }
+.wa-cards-table.sticky-first thead th:nth-child(1) { z-index: 40; }
+.wa-cards-table.sticky-first tbody td:nth-child(1) { background-color: var(--surface); background-clip: padding-box; }
+.wa-cards-table.sticky-first tbody tr:hover td:nth-child(1) { background-color: var(--surface-hover); }
 .wa-cards-table.sticky-first tbody tr.wa-row-selected td:nth-child(1) { background-color: var(--surface-selected); }
 
-/* ---- Leads page: checkbox (1) + S.NO (2) + Name (3) sticky ---- */
+/* ---------- Leads page: checkbox (1) + S.NO (2) + Name (3) sticky ---------- */
+.wa-cards-table.sticky-lead3 th:nth-child(-n+3),
+.wa-cards-table.sticky-lead3 td:nth-child(-n+3) { position: sticky; box-sizing: border-box; overflow: hidden; }
 .wa-cards-table.sticky-lead3 th:nth-child(1),
-.wa-cards-table.sticky-lead3 td:nth-child(1) { width: 36px;  min-width: 36px;  max-width: 36px;  position: sticky; left: 0;    z-index: 2; }
+.wa-cards-table.sticky-lead3 td:nth-child(1) { width: 36px;  min-width: 36px;  max-width: 36px;  left: 0;    padding-left: 0; padding-right: 0; text-align: center; z-index: 15; }
 .wa-cards-table.sticky-lead3 th:nth-child(2),
-.wa-cards-table.sticky-lead3 td:nth-child(2) { width: 52px;  min-width: 52px;  max-width: 52px;  position: sticky; left: 36px; z-index: 2; }
+.wa-cards-table.sticky-lead3 td:nth-child(2) { width: 52px;  min-width: 52px;  max-width: 52px;  left: 36px;  padding-left: 4px; padding-right: 0; z-index: 14; }
 .wa-cards-table.sticky-lead3 th:nth-child(3),
-.wa-cards-table.sticky-lead3 td:nth-child(3) { width: 180px; min-width: 180px; max-width: 180px; position: sticky; left: 88px; z-index: 2; }
-.wa-cards-table.sticky-lead3 thead th:nth-child(-n+3) { z-index: 4; }
-.wa-cards-table.sticky-lead3 tbody td:nth-child(-n+3) { background-color: var(--surface); }
+.wa-cards-table.sticky-lead3 td:nth-child(3) { width: 180px; min-width: 180px; max-width: 180px; left: 88px;  z-index: 13; }
+.wa-cards-table.sticky-lead3 thead th:nth-child(1) { z-index: 43; }
+.wa-cards-table.sticky-lead3 thead th:nth-child(2) { z-index: 42; }
+.wa-cards-table.sticky-lead3 thead th:nth-child(3) { z-index: 41; }
+.wa-cards-table.sticky-lead3 thead th:nth-child(2) svg { display: none; }   /* clipped sort icon in narrow S.NO */
+.wa-cards-table.sticky-lead3 tbody td:nth-child(-n+3) { background-color: var(--surface); background-clip: padding-box; }
+.wa-cards-table.sticky-lead3 tbody tr:hover td:nth-child(-n+3) { background-color: var(--surface-hover); }
 .wa-cards-table.sticky-lead3 tbody tr.wa-row-selected td:nth-child(-n+3) { background-color: var(--surface-selected); }
+/* seal the hairline between frozen columns so nothing shows through */
+.wa-cards-table.sticky-lead3 thead th:nth-child(-n+2) { box-shadow: 4px 0 0 0 var(--surface-sunken), 0 6px 0 0 var(--surface-sunken); }
+.wa-cards-table.sticky-lead3 tbody td:nth-child(-n+2) { box-shadow: 4px 0 0 0 var(--surface); }
+.wa-cards-table.sticky-lead3 tbody tr:hover td:nth-child(-n+2) { box-shadow: 4px 0 0 0 var(--surface-hover); }
+
+/* Leads rows: one line high */
+.wa-cards-table.sticky-lead3 tbody td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wa-cards-table.sticky-lead3 tbody td:nth-child(n+9) { white-space: normal; }
 
 /* ===== Users page table ===== */
-.users-table-box {
-  max-height: calc(100vh - 480px);
-  min-height: 260px;
-  overflow: auto;
-}
+.users-table-box { max-height: calc(100vh - 480px); min-height: 260px; overflow: auto; }
 .users-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--surface-sunken);
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface-sunken); background-clip: padding-box;
+  box-shadow: 0 6px 0 0 var(--surface-sunken);
 }
 /* S.NO (1) + Member (2) sticky */
 .users-table th:nth-child(1),
-.users-table td:nth-child(1) { width: 56px; min-width: 56px; max-width: 56px; text-align: center; position: sticky; left: 0; z-index: 2; }
+.users-table td:nth-child(1) { box-sizing: border-box; width: 56px; min-width: 56px; max-width: 56px; text-align: center; position: sticky; left: 0; z-index: 15; }
 .users-table th:nth-child(2),
-.users-table td:nth-child(2) { width: 240px; min-width: 240px; max-width: 240px; position: sticky; left: 56px; z-index: 2; }
-.users-table thead th:nth-child(-n+2) { z-index: 4; }
-.users-table tbody td:nth-child(-n+2) { background-color: var(--surface); }
+.users-table td:nth-child(2) { box-sizing: border-box; width: 240px; min-width: 240px; max-width: 240px; position: sticky; left: 56px; z-index: 14; }
+.users-table thead th:nth-child(1) { z-index: 42; }
+.users-table thead th:nth-child(2) { z-index: 41; }
+.users-table tbody td:nth-child(-n+2) { background-color: var(--surface); background-clip: padding-box; }
+.users-table tbody tr:hover td:nth-child(-n+2) { background-color: var(--surface-hover); }
+
+/* ---------- any other frozen cell (class/inline "sticky"): opaque ---------- */
+.wa-cards-table tbody td[class*="sticky"],
+.wa-cards-table tbody td[style*="sticky"] { background-color: var(--surface); background-clip: padding-box; z-index: 15; }
+.wa-cards-table thead th[style*="sticky"] { z-index: 40; }
+
+/* ---------- sidebar open/collapsed: page content follows ---------- */
+.layout-container .main-content {
+  margin-left: 260px;
+  width: calc(100% - 260px);
+  max-width: none;
+  transition: margin-left .2s ease, width .2s ease;
+}
+.layout-container.sidebar-collapsed .main-content { margin-left: 76px; width: calc(100% - 76px); }
+
+/* ---------- Leads page: tighter top spacing ---------- */
+.leads-page-container { padding-top: 0 !important; }
+.leads-page-container .page-title { margin: 0 0 2px 0 !important; line-height: 1.15 !important; }
+.leads-page-container .page-subtitle { margin: 0 !important; }
+.leads-page-container > div:first-child { margin-bottom: 0.25rem !important; }
+.leads-page-container .wa-table-toolbar { margin-bottom: 0.5rem !important; }
+.leads-page-container .wa-table-toolbar + div { margin-bottom: 0.6rem !important; padding: 0.5rem 0.75rem !important; }
+/* ---- cover the strip left of the first frozen column (all tables) ---- */
+.wa-cards-table.sticky-lead3 thead th:nth-child(1),
+.users-table thead th:nth-child(1),
+.wa-cards-table.sticky-first thead th:nth-child(1) {
+  box-shadow: -24px 0 0 0 var(--surface-sunken), 4px 0 0 0 var(--surface-sunken), 0 6px 0 0 var(--surface-sunken);
+}
+.wa-cards-table.sticky-lead3 tbody td:nth-child(1),
+.users-table tbody td:nth-child(1),
+.wa-cards-table.sticky-first tbody td:nth-child(1) {
+  box-shadow: -24px 0 0 0 var(--surface), 4px 0 0 0 var(--surface);
+}
+.wa-cards-table.sticky-lead3 tbody tr:hover td:nth-child(1),
+.users-table tbody tr:hover td:nth-child(1),
+.wa-cards-table.sticky-first tbody tr:hover td:nth-child(1) {
+  box-shadow: -24px 0 0 0 var(--surface-hover), 4px 0 0 0 var(--surface-hover);
+}
+/* cover the strip above the header row (all tables) */
+.wa-cards-table thead th,
+.users-table thead th {
+  box-shadow: 0 -24px 0 0 var(--surface-sunken), 0 6px 0 0 var(--surface-sunken);
+}
+.wa-cards-table.sticky-lead3 thead th:nth-child(1),
+.users-table thead th:nth-child(1),
+.wa-cards-table.sticky-first thead th:nth-child(1) {
+  box-shadow: -24px 0 0 0 var(--surface-sunken), 4px 0 0 0 var(--surface-sunken), 0 -24px 0 0 var(--surface-sunken), 0 6px 0 0 var(--surface-sunken);
+}
+/* ---- Leads table: fixed column widths, table scrolls sideways instead of squeezing ---- */
+.wa-cards-table.sticky-lead3 { width: 2360px; min-width: 100%; }
+
+.wa-cards-table.sticky-lead3 th:nth-child(4),  .wa-cards-table.sticky-lead3 td:nth-child(4)  { width: 140px !important; min-width: 140px !important; } /* company */
+.wa-cards-table.sticky-lead3 th:nth-child(5),  .wa-cards-table.sticky-lead3 td:nth-child(5)  { width: 200px !important; min-width: 200px !important; } /* email */
+.wa-cards-table.sticky-lead3 th:nth-child(6),  .wa-cards-table.sticky-lead3 td:nth-child(6)  { width: 160px !important; min-width: 160px !important; } /* phone */
+.wa-cards-table.sticky-lead3 th:nth-child(7),  .wa-cards-table.sticky-lead3 td:nth-child(7)  { width: 130px !important; min-width: 130px !important; } /* source */
+.wa-cards-table.sticky-lead3 th:nth-child(8),  .wa-cards-table.sticky-lead3 td:nth-child(8)  { width: 170px !important; min-width: 170px !important; } /* assigned user */
+.wa-cards-table.sticky-lead3 th:nth-child(9),  .wa-cards-table.sticky-lead3 td:nth-child(9)  { width: 180px !important; min-width: 180px !important; } /* called status */
+.wa-cards-table.sticky-lead3 th:nth-child(10), .wa-cards-table.sticky-lead3 td:nth-child(10) { width: 160px !important; min-width: 160px !important; } /* status */
+.wa-cards-table.sticky-lead3 th:nth-child(11), .wa-cards-table.sticky-lead3 td:nth-child(11) { width: 170px !important; min-width: 170px !important; } /* follow-up */
+.wa-cards-table.sticky-lead3 th:nth-child(12), .wa-cards-table.sticky-lead3 td:nth-child(12) { width: 140px !important; min-width: 140px !important; } /* linkedin */
+.wa-cards-table.sticky-lead3 th:nth-child(13), .wa-cards-table.sticky-lead3 td:nth-child(13) { width: 190px !important; min-width: 190px !important; } /* linkedin status */
+.wa-cards-table.sticky-lead3 th:nth-child(14), .wa-cards-table.sticky-lead3 td:nth-child(14) { width: 150px !important; min-width: 150px !important; } /* country */
+.wa-cards-table.sticky-lead3 th:nth-child(15), .wa-cards-table.sticky-lead3 td:nth-child(15) { width: 160px !important; min-width: 160px !important; } /* added */
+
+.wa-cards-table.sticky-lead3 thead th { white-space: nowrap; }
+.wa-cards-table.sticky-lead3 tbody td:nth-child(n+9) { overflow: visible; }
+/* ===================== Leads table: right-hand columns ===================== */
+.wa-cards-table.sticky-lead3 th:nth-last-child(2),
+.wa-cards-table.sticky-lead3 td:nth-last-child(2) { width: 110px !important; min-width: 110px !important; max-width: 110px !important; text-align: center; }
+.wa-cards-table.sticky-lead3 th:last-child,
+.wa-cards-table.sticky-lead3 td:last-child { width: 170px !important; min-width: 170px !important; max-width: 170px !important; }
+.wa-cards-table.sticky-lead3 td:last-child > div,
+.wa-cards-table.sticky-lead3 td:last-child { white-space: nowrap; overflow: visible; }
+.wa-cards-table.sticky-lead3 td:last-child > div { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.wa-cards-table.sticky-lead3 thead th:nth-last-child(-n+2) { overflow: visible; text-overflow: clip; }
+
+/* ===================== Sidebar bottom: theme button above the avatar ===================== */
+.sidebar .sidebar-bottom {
+  padding: 12px 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sidebar .sidebar-theme-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: 16px;              /* centre of the 76px rail, same in open and collapsed state */
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface, #ffffff);
+  color: var(--text-strong, #475569);
+  border: 1px solid var(--border, rgba(220, 234, 250, 0.95));
+  box-shadow: 0 2px 8px rgba(180, 205, 235, 0.16);
+  cursor: pointer;
+}
+.sidebar .sidebar-bottom-row { margin: 0 16px; }
+.sidebar-collapsed .sidebar .sidebar-bottom-row { flex-direction: row; justify-content: center; }
+.sidebar-collapsed .sidebar .sidebar-user-pill { flex: none !important; width: 44px; height: 44px; justify-content: center; padding: 6px !important; }

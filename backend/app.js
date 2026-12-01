@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const cron = require('node-cron');
+const compression = require('compression');
 const { PrismaClient } = require('@prisma/client');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
@@ -26,7 +27,9 @@ const PORT = process.env.PORT || 5002;
 app.set('trust proxy', 1);
 
 // Middleware
+app.use(compression());
 app.use(cors());
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 

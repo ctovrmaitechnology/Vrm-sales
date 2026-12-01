@@ -6,7 +6,8 @@ const prisma = require('../prismaClient');
 const { getLeadByEmail, upsertUnifiedLead, updateLeadFields, updateUnifiedLeadStatus, getAllActiveLeads, getCompanyEmailContacts, getManualLeads, getActiveUserById, createManualLead, updateManualLead, recordEmailHistory, upsertEmailLead, upsertWhatsAppLead, syncCompanyWhatsAppLead, deleteUnifiedLead, getUnifiedLeadByIdentifier, updateEmailLeadStatus, updateUnifiedLeadEmailStatus } = require('../unifiedDb');
 const { getScopeUserIds, inScope } = require('../middleware/auth');
 const { cleanFollowUpNote } = require('../services/geminiService');
-const { findProductColumn, normalizeLeadProduct } = require('../utils/helpers');
+const ExcelJS = require('exceljs');
+const { findProductColumn, normalizeLeadProduct, normalizeCountry, detectCountry } = require('../utils/helpers');
 const { phoneError, hasContact, CONTACT_REQUIRED_MESSAGE } = require('../utils/contactValidation');
 const { getPendingWhatsAppReplyFollowUps, getWhatsAppReplyMessageStatuses } = require('../services/whatsappReplyFollowUpService');
 const {
@@ -34,6 +35,7 @@ const LEAD_TEMPLATE_COLUMNS = [
   'source',
   'note',
   'address',
+  'country',
   'assigned_user_name',
 ];
 
@@ -130,7 +132,9 @@ async function importManualLeads(req, res) {
         source: getImportText(row, 'source') || 'Manual Entry',
         note: getImportText(row, 'note'),
         address: getImportText(row, 'address'),
+        country: normalizeCountry(getImportText(row, 'country')),
       };
+      if (!values.country) values.country = detectCountry({ address: values.address, phone: values.phone_number, whatsapp: values.whatsapp_number });
 
       if (!Object.values(values).some(Boolean)) {
         writeImportProgress(res, ++processed, rows.length);
@@ -280,8 +284,11 @@ async function createManualLeadController(req, res) {
     : Number(userIdValue);
   const textFields = [
     'full_name', 'whatsapp_number', 'facebook_url', 'linkedin_url',
-    'company_name', 'phone_number', 'role', 'source', 'status', 'note', 'address'
+        address: getImportText(row, 'address'),
+        country: normalizeCountry(getImportText(row, 'country')),    'company_name', 'phone_number', 'role', 'source', 'status', 'note', 'address', 'country'
   ];
+      };
+      if (!values.country) values.country = detectCountry({ address: values.address, phone: values.phone_number, whatsapp: values.whatsapp_number });
   const lead = Object.fromEntries(textFields.map((field) => [
     field,
     body[field] === undefined || body[field] === null
@@ -1149,7 +1156,8 @@ try {
     res.status(500).json({ error: 'Failed to delete selected leads.' });
   }
 }
-const LEAD_STATUS_VALUES = ['interested', 'not_interested', 'converted'];
+const LEAD_STATUS_VALUES = ['interested', 'not_interested', 'converted', 'invalid_number', 'refer_someone', 'call_not_attended'];
+const LINKEDIN_STATUS_VALUES = ['connect_sent', 'accepted', 'message_sent'];
 
 function todayInIndia() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -1169,20 +1177,33 @@ async function updateLeadStatusFollowup(req, res) {
     if (!(await authorizeLead(req, res, id))) return;
     const existing = await prisma.leads.findUnique({
       where: { id },
-      select: { id: true, converted_at: true, interested_at: true, lead_status: true },
+      select: { id: true, converted_at: true, interested_at: true, lead_status: true, linkedin_connect_at: true, linkedin_accepted_at: true, linkedin_message_at: true },
     });
     if (!existing) return res.status(404).json({ error: 'Lead not found.' });
 
     if ('lead_status' in body) {
       const value = body.lead_status ? String(body.lead_status) : null;
       if (value && !LEAD_STATUS_VALUES.includes(value)) {
-        return res.status(400).json({ error: 'Status must be interested, not_interested or converted.' });
+        return res.status(400).json({ error: 'Invalid status.' });
       }
       data.lead_status = value;
       if (value !== existing.lead_status) data.lead_status_at = value ? new Date() : null;
       data.converted_at = value === 'converted' ? (existing.converted_at || new Date()) : null;
       // Interested starts the follow-up email schedule (day 7/15/30 from this date)
       data.interested_at = value === 'interested' ? (existing.interested_at || new Date()) : null;
+    }
+
+    if ('linkedin_status' in body) {
+      const li = body.linkedin_status ? String(body.linkedin_status) : null;
+      if (li && !LINKEDIN_STATUS_VALUES.includes(li)) {
+        return res.status(400).json({ error: 'Invalid LinkedIn status.' });
+      }
+      const now = new Date();
+      data.linkedin_status = li;
+      // each stage keeps its own date so the report can count per day; going back a step clears the later dates
+      data.linkedin_connect_at = li ? (existing.linkedin_connect_at || now) : null;
+      data.linkedin_accepted_at = li === 'accepted' || li === 'message_sent' ? (existing.linkedin_accepted_at || now) : null;
+      data.linkedin_message_at = li === 'message_sent' ? (existing.linkedin_message_at || now) : null;
     }
 
     if ('followup_date' in body) {
@@ -1223,7 +1244,7 @@ async function updateLeadStatusFollowup(req, res) {
     const updated = await prisma.leads.update({
       where: { id },
       data,
-      select: { id: true, lead_status: true, converted_at: true, followup_date: true, followup_time: true, followup_priority: true, followup_note: true, followup_note_clean: true, followup_mode: true, interested_at: true },
+      select: { id: true, lead_status: true, linkedin_status: true, converted_at: true, followup_date: true, followup_time: true, followup_priority: true, followup_note: true, followup_note_clean: true, followup_mode: true, interested_at: true },
     });
     return res.json({ success: true, data: updated });
   } catch (err) {
@@ -1274,7 +1295,64 @@ async function getLeadFollowups(req, res) {
     return res.status(500).json({ error: 'Failed to load follow-ups.' });
   }
 }
+// POST /api/manual-leads/export   body: { ids: [lead ids, in the order shown on screen] }
+async function exportManualLeads(req, res) {
+  try {
+    const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 20000);
+    if (!ids.length) return res.status(400).json({ error: 'No leads to export.' });
+    const scope = await getScopeUserIds(req.user);
+    const where = { id: { in: ids } };
+    if (scope !== null) where.user_id = { in: scope };
+    const rows = await prisma.leads.findMany({
+      where,
+      select: {
+        id: true, full_name: true, company_name: true, email: true, phone_number: true, whatsapp_number: true,
+        role: true, source: true, country: true, address: true, linkedin_url: true, linkedin_status: true,
+        lead_status: true, is_called: true, followup_date: true, created_at: true,
+        owner: { select: { employee_name: true } },
+      },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+
+    const LI = { connect_sent: 'Connect request sent', accepted: 'Request accepted', message_sent: 'Message sent' };
+    const ST = { interested: 'Interested', not_interested: 'Not interested', converted: 'Converted', invalid_number: 'Invalid number', refer_someone: 'Refer someone', call_not_attended: 'Call not attended' };
+    const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Leads');
+    const headers = ['S.No', 'Name', 'Company', 'Email', 'Phone', 'WhatsApp', 'Role', 'Source', 'Country', 'Address', 'LinkedIn URL', 'LinkedIn Status', 'Assigned User', 'Called', 'Status', 'Follow-up', 'Added'];
+    sheet.columns = [6, 24, 24, 30, 16, 16, 24, 14, 20, 28, 40, 22, 18, 9, 18, 12, 12].map((width) => ({ width }));
+    const head = sheet.addRow(headers);
+    head.height = 26;
+    head.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    });
+    ordered.forEach((l, i) => {
+      sheet.addRow([
+        i + 1, l.full_name || '', l.company_name || '', l.email || '', l.phone_number || '', l.whatsapp_number || '',
+        l.role || '', l.source || '', l.country || '', l.address || '', l.linkedin_url || '',
+        LI[l.linkedin_status] || '', l.owner?.employee_name || '', l.is_called ? 'Yes' : 'No',
+        ST[l.lead_status] || '', day(l.followup_date), day(l.created_at),
+      ]);
+    });
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    sheet.autoFilter = { from: 'A1', to: { row: 1, column: headers.length } };
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="leads-${day(new Date())}.xlsx"`);
+    return res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error('Failed to export leads:', error);
+    return res.status(500).json({ error: 'Failed to export leads.' });
+  }
+}
+
 module.exports = {
+  exportManualLeads,
   getAllLeads,
   sendLeadTemplate,
   importManualLeads,

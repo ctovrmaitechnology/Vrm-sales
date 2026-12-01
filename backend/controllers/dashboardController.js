@@ -3,6 +3,7 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = require('../prismaClient');
 const { getUnifiedEmailDashboard, getUnifiedWhatsAppDashboard } = require('../unifiedDb');
 const ExcelJS = require('exceljs');
+const { creditedLeadCounts } = require('./usersController');
 const PDFDocument = require('pdfkit');
 
 function addAssignedChannelCounts(users, assignedLeads, assignedCompanies) {
@@ -50,7 +51,12 @@ async function getWorkloadUsers() {
       select: { id: true, user_id: true, email: true, phone_number: true, whatsapp_number: true }
     })
   ]);
-  return addAssignedChannelCounts(users, assignedLeads, assignedCompanies);
+  // same lead-credit rule as the Users page: a lead counts for the user who first held it
+  const credit = await creditedLeadCounts(users.map((u) => u.id));
+  const withCredit = credit
+    ? users.map((u) => ({ ...u, _count: { ...u._count, leads: credit.get(u.id) || 0 } }))
+    : users;
+  return addAssignedChannelCounts(withCredit, assignedLeads, assignedCompanies);
 }
 
 function getWorkloadExportRows(users) {

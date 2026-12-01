@@ -955,11 +955,7 @@ body, .sidebar, .navbar, .wa-dashboard, .wa-card, .wa-table-container, .card, .d
 .sidebar { overflow: hidden; }
 .sidebar-header .sidebar-brand-text { white-space: nowrap; overflow: hidden; }
 /* ===== Auto-hide sidebar: rail normally, opens over the page on hover ===== */
-.sidebar-unpinned .main-content {
-  margin-left: 76px;
-  max-width: calc(100vw - 76px);
-  width: calc(100% - 76px);
-}
+
 .sidebar-unpinned .sidebar { z-index: 60; }
 .sidebar-unpinned:not(.sidebar-collapsed) .sidebar { box-shadow: 8px 0 32px rgba(15, 23, 42, 0.18); }
 .sidebar-collapsed .sidebar-user-text,

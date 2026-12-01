@@ -908,7 +908,7 @@ const Home = () => {
                         <Mail size={14} color="#2563eb" />
                         <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>Email Leads</span>
                       </div>
-                      <span style={{ fontSize: '0.925rem', fontWeight: 700, color: '#0f172a' }}>{u.emailLeadCount || 5}</span>
+                      <span style={{ fontSize: '0.925rem', fontWeight: 700, color: '#0f172a' }}>{u.emailLeadCount || 0}</span>
                     </div>
 
                     {/* WhatsApp Leads Pill */}
@@ -925,7 +925,7 @@ const Home = () => {
                         <MessageCircle size={14} color="#16a34a" />
                         <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>WhatsApp Leads</span>
                       </div>
-                      <span style={{ fontSize: '0.925rem', fontWeight: 700, color: '#0f172a' }}>{u.whatsappLeadCount || 3}</span>
+                      <span style={{ fontSize: '0.925rem', fontWeight: 700, color: '#0f172a' }}>{u.whatsappLeadCount || 0}</span>
                     </div>
                   </div>
                 </div>

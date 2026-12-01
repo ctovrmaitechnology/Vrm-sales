@@ -1,4 +1,5 @@
 const prisma = require('./prismaClient');
+const { normalizeCountry, detectCountry } = require('./utils/helpers');
 const { FOLLOW_UP_TEMPLATE_NAME, getReplyFollowUpDelayMs } = require('./constants/whatsappFollowUp');
 
 function dbLog(message) {
@@ -52,6 +53,7 @@ function leadToUser(lead, statusSummary = {}) {
     status: lead.status || null,
     email_status: lead.email_status || 'not sent',
     address: lead.address || '',
+    country: lead.country || '',
     facebook_url: lead.facebook_url || '',
     linkedin_url: lead.linkedin_url || '',
     user_id: lead.user_id || null,
@@ -487,6 +489,7 @@ async function getManualLeads(scope = null) {
       note: true,
       email_status: true,
       address: true,
+      country: true,
       source: true,
       status: true,
       created_at: true,
@@ -501,6 +504,7 @@ async function getManualLeads(scope = null) {
       followup_mode: true,
       followup_time: true,
       followup_priority: true,
+      linkedin_status: true,
       interested_at: true,
       transferred_at: true,
       transferred_from_user_id: true,
@@ -589,6 +593,7 @@ async function createManualLead(lead) {
     const savedLead = await transaction.leads.create({
       data: {
         ...lead,
+        country: detectCountry({ country: lead.country, address: lead.address, phone: lead.phone_number, whatsapp: lead.whatsapp_number }) || null,
         source: lead.source || 'Manual Entry',
         status: lead.status || 'new',
         email_status: lead.email_status || 'not sent',
@@ -610,6 +615,7 @@ async function createManualLead(lead) {
         note: true,
         email_status: true,
         address: true,
+        country: true,
         created_at: true,
         user_id: true,
         owner: { select: { employee_name: true } }
@@ -626,23 +632,26 @@ async function updateManualLead(id, lead) {
 
   const updated = await prisma.leads.update({
     where: { id },
-    data: {
-      full_name: lead.full_name ?? existing.full_name,
-      whatsapp_number: lead.whatsapp_number ?? existing.whatsapp_number,
-      facebook_url: lead.facebook_url ?? existing.facebook_url,
-      linkedin_url: lead.linkedin_url ?? existing.linkedin_url,
-      company_name: lead.company_name ?? existing.company_name,
-      phone_number: lead.phone_number ?? existing.phone_number,
-      email: 'email' in lead ? lead.email : existing.email,
-      role: lead.role ?? existing.role,
-      source: lead.source || 'Manual Entry',
-      status: lead.status ?? existing.status,
-      note: lead.note ?? existing.note,
-      email_status: lead.email_status ?? existing.email_status,
-      address: lead.address ?? existing.address,
-      user_id: 'user_id' in lead ? (lead.user_id || null) : existing.user_id,
-      updated_at: new Date()
-    },
+    
+data: {
+  full_name: lead.full_name !== undefined ? lead.full_name : existing.full_name,
+  whatsapp_number: lead.whatsapp_number !== undefined ? lead.whatsapp_number : existing.whatsapp_number,
+  facebook_url: lead.facebook_url !== undefined ? lead.facebook_url : existing.facebook_url,
+  linkedin_url: lead.linkedin_url !== undefined ? lead.linkedin_url : existing.linkedin_url,
+  company_name: lead.company_name !== undefined ? lead.company_name : existing.company_name,
+  phone_number: lead.phone_number !== undefined ? lead.phone_number : existing.phone_number,
+  email: 'email' in lead ? lead.email : existing.email,
+  role: lead.role !== undefined ? lead.role : existing.role,
+  source: lead.source || 'Manual Entry',
+  status: lead.status !== undefined ? lead.status : existing.status,
+  note: lead.note !== undefined ? lead.note : existing.note,
+  email_status: lead.email_status !== undefined ? lead.email_status : existing.email_status,
+  address: lead.address !== undefined ? lead.address : existing.address,
+  country: 'country' in lead ? (normalizeCountry(lead.country) || null) : existing.country,
+  user_id: 'user_id' in lead ? (lead.user_id || null) : existing.user_id,
+  updated_at: new Date()
+},
+
     select: {
       id: true,
       full_name: true,
@@ -658,6 +667,7 @@ async function updateManualLead(id, lead) {
       note: true,
       email_status: true,
       address: true,
+      country: true,
       created_at: true,
       user_id: true,
       owner: { select: { employee_name: true } }

@@ -450,7 +450,7 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     prisma.teams.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     prisma.leads.findMany({
       where: { user_id: { not: null }, created_at: { lte: rangeEnd } },
-      select: { id: true, user_id: true, created_at: true, lead_status: true },
+      select: { id: true, user_id: true, created_at: true, lead_status: true, linkedin_connect_at: true, linkedin_accepted_at: true, linkedin_message_at: true },
     }),
     prisma.leads.findMany({
       where: { is_called: true, called_by_user_id: { not: null }, called_at: { lte: rangeEnd } },
@@ -465,12 +465,13 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
 
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const blank = () => ({
-    callsDay: 0, leadsDay: 0, callsAll: 0, leadsAll: 0, exported: 0, imported: 0,
-    intDay: 0, intAll: 0, notDay: 0, notAll: 0, convDay: 0, convAll: 0,
+    callsDay: 0, leadsDay: 0, callsAll: 0, leadsAll: 0,
+    liConDay: 0, liConAll: 0, liAccDay: 0, liAccAll: 0, liMsgDay: 0, liMsgAll: 0,
+    intDay: 0, intAll: 0, convDay: 0, convAll: 0,
     fuDay: 0, fuAll: 0, notes: [],
   });
-  const keys = ['callsDay', 'leadsDay', 'callsAll', 'leadsAll', 'exported', 'imported', 'intDay', 'intAll', 'notDay', 'notAll', 'convDay', 'convAll', 'fuDay', 'fuAll'];
-  const STATUS_KEYS = { interested: ['intDay', 'intAll'], not_interested: ['notDay', 'notAll'], converted: ['convDay', 'convAll'] };
+  const keys = ['callsDay', 'leadsDay', 'callsAll', 'leadsAll', 'liConDay', 'liConAll', 'liAccDay', 'liAccAll', 'liMsgDay', 'liMsgAll', 'intDay', 'intAll', 'convDay', 'convAll', 'fuDay', 'fuAll'];
+  const STATUS_KEYS = { interested: ['intDay', 'intAll'], converted: ['convDay', 'convAll'] };
   const fuIds = users.map((u) => u.id);
   const [fu, fuNotes] = await Promise.all([
     getFollowUpCounts(fuIds, rangeStart, rangeEnd),
@@ -503,9 +504,19 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     p.leadsAll++;
     if (inDay(l.created_at)) p.leadsDay++;
   }
-  for (const t of transfers) {
-    const from = people.get(t.from_user_id); if (from) from.exported++;
-    const to = people.get(t.to_user_id); if (to) to.imported++;
+  // LinkedIn stages: counted for the lead's assigned user, on the day each stage was set
+  for (const l of leads) {
+    const p = people.get(l.user_id); if (!p) continue;
+    const count = (at, dayKey, allKey) => {
+      if (!at) return;
+      const t = new Date(at);
+      if (t > rangeEnd) return;
+      p[allKey]++;
+      if (t >= rangeStart) p[dayKey]++;
+    };
+    count(l.linkedin_connect_at, 'liConDay', 'liConAll');
+    count(l.linkedin_accepted_at, 'liAccDay', 'liAccAll');
+    count(l.linkedin_message_at, 'liMsgDay', 'liMsgAll');
   }
   for (const c of calls) {
     const p = people.get(c.called_by_user_id); if (!p) continue;
@@ -519,10 +530,9 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
   }
 
   const totalOf = (list) => keys.map((k) => list.reduce((n, x) => n + x[k], 0));
-  const COLS = 16;
-
+  const COLS = 18;
   const sheet = workbook.addWorksheet('Team Report');
-  sheet.columns = [{ width: 18 }, ...Array.from({ length: COLS - 2 }, () => ({ width: 10 })), { width: 50 }];
+  sheet.columns = [{ width: 18 }, ...Array.from({ length: COLS - 2 }, () => ({ width: 12 })), { width: 50 }];
 
   const fromStr = istDate(rangeStart.getTime());
   const toStr = istDate(rangeEnd.getTime());
@@ -543,7 +553,7 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     }
   };
 
-  const blockHeaders = ['Person', 'Calls (day)', 'Leads (day)', 'Calls (overall)', 'Leads (overall)', 'Leads Sent', 'Leads Received', 'Interested (day)', 'Interested (overall)', 'Not Interested (day)', 'Not Interested (overall)', 'Converted (day)', 'Converted (overall)', 'Follow-ups Today', 'Overall Follow-ups', 'Follow-up Status'];
+  const blockHeaders = ['Person', 'Calls (day)', 'Leads (day)', 'Calls (overall)', 'Leads (overall)', 'LinkedIn Connect Sent (day)', 'LinkedIn Connect Sent (overall)', 'LinkedIn Accepted (day)', 'LinkedIn Accepted (overall)', 'LinkedIn First Message (day)', 'LinkedIn First Message (overall)', 'Interested (day)', 'Interested (overall)', 'Converted (day)', 'Converted (overall)', 'Follow-ups Today', 'Overall Follow-ups', 'Follow-up Status'];
 
   const addBlock = (name, members) => {
     // Team name: one merged cell across all 8 columns
@@ -795,7 +805,83 @@ async function addTransfersSheet(workbook, rangeStart, rangeEnd) {
   sheet.views = [{ zoomScale: 90 }];
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 }
+// "LinkedIn Status" sheet: one row per lead whose LinkedIn status was set/changed in the date range.
+const LINKEDIN_LABELS = { connect_sent: 'Connection requested', accepted: 'Request accepted', message_sent: 'Message sent' };
+const PRODUCT_BY_SOURCE = {
+  'non it': ['Workflow SI', 'WF001'],
+  recruitment: ['Workflow SI', 'WF001'],
+  bpo: ['SI Buddy', 'SB001'],
+  it: ['Bench to Deploy', 'BD001'],
+};
+const productForSource = (source) => PRODUCT_BY_SOURCE[String(source || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ')] || ['-', '-'];
 
+async function addLinkedInSheet(workbook, rangeStart, rangeEnd) {
+  const rows = await prisma.leads.findMany({
+    where: {
+      linkedin_status: { not: null },
+      OR: [
+        { linkedin_connect_at: { gte: rangeStart, lte: rangeEnd } },
+        { linkedin_accepted_at: { gte: rangeStart, lte: rangeEnd } },
+        { linkedin_message_at: { gte: rangeStart, lte: rangeEnd } },
+      ],
+    },
+    select: {
+      id: true, full_name: true, role: true, source: true, linkedin_url: true, linkedin_status: true,
+      linkedin_connect_at: true, linkedin_accepted_at: true, linkedin_message_at: true,
+      owner: { select: { employee_name: true } },
+    },
+  });
+
+  const items = rows
+    .map((l) => {
+      const stamps = [l.linkedin_connect_at, l.linkedin_accepted_at, l.linkedin_message_at].filter(Boolean).map((x) => new Date(x).getTime());
+      return { l, latest: stamps.length ? Math.max(...stamps) : 0 };
+    })
+    .filter((x) => x.latest >= rangeStart.getTime() && x.latest <= rangeEnd.getTime())
+    .sort((a, b) => (a.l.owner?.employee_name || '~').localeCompare(b.l.owner?.employee_name || '~') || a.latest - b.latest);
+
+  const sheet = workbook.addWorksheet('LinkedIn Status');
+  const headers = ['S.No', 'Agent Name', 'POC Name', 'POC Designation', 'Product Name', 'Product ID', "POC's LinkedIn URL", 'Status'];
+  sheet.columns = [{ width: 7 }, { width: 22 }, { width: 24 }, { width: 28 }, { width: 18 }, { width: 12 }, { width: 48 }, { width: 24 }];
+
+  const thin = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  const head = sheet.addRow(headers);
+  head.height = 30;
+  head.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = border;
+  });
+
+  items.forEach(({ l }, i) => {
+    const [productName, productId] = productForSource(l.source);
+    const url = String(l.linkedin_url || '').trim();
+    const href = url && !/^https?:\/\//i.test(url) ? `https://${url}` : url;
+    const row = sheet.addRow([
+      i + 1,
+      l.owner?.employee_name || '-',
+      l.full_name || '-',
+      l.role || '-',
+      productName,
+      productId,
+      href ? { text: href, hyperlink: href } : '-',
+      LINKEDIN_LABELS[l.linkedin_status] || l.linkedin_status,
+    ]);
+    row.eachCell((cell, c) => {
+      cell.border = border;
+      cell.alignment = { vertical: 'middle', wrapText: true, horizontal: c === 1 || c === 6 ? 'center' : 'left' };
+    });
+    if (href) row.getCell(7).font = { color: { argb: 'FF0A66C2' }, underline: true };
+  });
+  if (!items.length) {
+    const empty = sheet.addRow(['No LinkedIn updates in this date range']);
+    sheet.mergeCells(empty.number, 1, empty.number, headers.length);
+    empty.getCell(1).font = { italic: true, color: { argb: 'FF94A3B8' } };
+  }
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+}
 async function exportdailyReport(req, res) {
   try {
     const day = getIstDay(req.query.date, 0);
@@ -820,8 +906,7 @@ async function exportdailyReport(req, res) {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'VRM Sales Dashboard';
     await addTeamReportSheet(workbook, day.start, rangeEnd);
-    await addFollowUpReportSheet(workbook, day.start, rangeEnd);
-    await addTransfersSheet(workbook, day.start, rangeEnd);
+    await addLinkedInSheet(workbook, day.start, rangeEnd);
 
     const buffer = await workbook.xlsx.writeBuffer();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -853,4 +938,4 @@ async function renameUser(req, res) {
   }
 }
 
-module.exports = { getUsers, getTeamReport, createUser, getAccessUsers, setUserLogin, getUserHistory, exportdailyReport, deleteUser, renameUser };
+module.exports = { getUsers, getTeamReport, createUser, getAccessUsers, setUserLogin, getUserHistory, exportdailyReport, deleteUser, renameUser, creditedLeadCounts };
