@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { getCampaign, resolveProduct } = require('../productCampaigns');
-const { isWhatsAppEnabled, logWhatsAppDisabled } = require('../utils/helpers');
+const { isWhatsAppEnabled, logWhatsAppDisabled, dialCodeFor } = require('../utils/helpers');
 const { encodeLeadRef } = require('./trackingService');
 const {
   updateWhatsAppLeadStatus,
@@ -136,8 +136,10 @@ async function sendWhatsAppTemplateByName(user, templateName, language, options 
   let cleanPhone = String(phone).replace(/\D/g, '');
 
   // If the number is exactly 10 digits, assume it's an Indian number missing the '91' country code
-  if (cleanPhone.length === 10) {
-    cleanPhone = '91' + cleanPhone;
+  cleanPhone = cleanPhone.replace(/^00/, '');
+  const dial = dialCodeFor(user && user.country);
+  if (cleanPhone.length === 10 && (dial === '91' || !cleanPhone.startsWith(dial))) {
+    cleanPhone = dial + cleanPhone;
   }
 
   // Keep the required template parameter visually blank.

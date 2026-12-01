@@ -292,18 +292,72 @@ const INDUSTRY_OPTIONS = [
   { label: 'Retail', values: ['Retail'] },
   { label: 'Education', values: ['Education Management'] },
 ];
-const LOCATION_OPTIONS = [
-  'India', 'Chennai', 'Bengaluru', 'Hyderabad', 'Mumbai', 'Pune', 'Delhi', 'Noida', 'Gurugram',
-  'Kolkata', 'Coimbatore', 'Ahmedabad', 'Kochi', 'Jaipur',
-];
+const COUNTRY_CITIES = {
+  India: ['Chennai', 'Bengaluru', 'Hyderabad', 'Mumbai', 'Pune', 'Delhi', 'Noida', 'Gurugram', 'Kolkata', 'Coimbatore', 'Ahmedabad', 'Kochi', 'Jaipur'],
+  Malaysia: ['Kuala Lumpur', 'Penang', 'Johor Bahru'],
+  Singapore: ['Singapore'],
+  France: ['Paris', 'Lyon', 'Marseille'],
+  'United Kingdom': ['London', 'Manchester', 'Birmingham'],
+  Canada: ['Toronto', 'Vancouver', 'Montreal'],
+  Australia: ['Sydney', 'Melbourne', 'Brisbane'],
+  Philippines: ['Manila', 'Cebu', 'Makati'],
+  'South Africa': ['Johannesburg', 'Cape Town', 'Durban'],
+  'United Arab Emirates': ['Dubai', 'Abu Dhabi', 'Sharjah'],
+  Netherlands: ['Amsterdam', 'Rotterdam', 'Utrecht'],
+  Ireland: ['Dublin', 'Cork', 'Galway'],
+  Germany: ['Berlin', 'Munich', 'Frankfurt'],
+  Italy: ['Milan', 'Rome', 'Turin'],
+};
+const COUNTRY_OPTIONS = Object.keys(COUNTRY_CITIES);
+const COUNTRY_ALIASES = {
+  uk: 'United Kingdom', 'u.k.': 'United Kingdom', britain: 'United Kingdom', england: 'United Kingdom',
+  uae: 'United Arab Emirates', 'u.a.e': 'United Arab Emirates', emirates: 'United Arab Emirates',
+  ph: 'Philippines', sg: 'Singapore', my: 'Malaysia', au: 'Australia', 'the netherlands': 'Netherlands', holland: 'Netherlands',
+};
+const countryFromText = (text) => {
+  const t = String(text || '').trim().toLowerCase();
+  if (!t) return '';
+  const exact = COUNTRY_OPTIONS.find((c) => c.toLowerCase() === t);
+  if (exact) return exact;
+  if (COUNTRY_ALIASES[t]) return COUNTRY_ALIASES[t];
+  return '';
+};
+// country of a result row: last part of "City, Region, Country", else the one ticked country
+const countryOfRow = (r, ticked) => {
+  const parts = String(r.location || '').split(',').map((s) => s.trim());
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const c = countryFromText(parts[i]);
+    if (c) return c;
+  }
+  const hit = COUNTRY_OPTIONS.find((c) => String(r.location || '').toLowerCase().includes(c.toLowerCase()));
+  if (hit) return hit;
+  return (ticked || []).length === 1 ? ticked[0] : '';
+};
+// what we send to RocketReach: "Chennai, India" for picked cities, or just the country when no city is picked
+const buildLocations = (f) => {
+  const cityCountry = (city) => COUNTRY_OPTIONS.find((c) => COUNTRY_CITIES[c].includes(city));
+  const out = [];
+  (f.countries || []).forEach((country) => {
+    const picked = (f.locations || []).filter((l) => cityCountry(l) === country);
+    if (picked.length) picked.forEach((l) => out.push(`${l}, ${country}`)); else out.push(country);
+  });
+  (f.locations || []).forEach((l) => {
+    const c = cityCountry(l);
+    if (!c) out.push(l);
+    else if (!(f.countries || []).includes(c)) out.push(`${l}, ${c}`);
+  });
+  return [...new Set(out)];
+};
 const SIZE_OPTIONS = [
   { label: 'Any size', value: 0 }, { label: '10+ employees', value: 10 }, { label: '50+ employees', value: 50 },
   { label: '200+ employees', value: 200 }, { label: '500+ employees', value: 500 },
   { label: '1,000+ employees', value: 1000 }, { label: '5,000+ employees', value: 5000 },
 ];
 
+const SIZE_BUCKETS_UI = ['1-10', '11-50', '51-200', '201-500', '501-1000', '1001-5000', '5001-10000', '10001+'];
+
 const EMPTY_FILTERS = {
-  job_titles: [], seniority: [], departments: [], locations: [], industries: [], company_names: [], min_employees: 0, keywords: '',
+  job_titles: [], seniority: [], departments: [], locations: [], countries: [], industries: [], company_names: [], min_employees: 0, company_sizes: [], keywords: '',
 };
 
 // ---------- small style helpers (theme-aware via CSS variables) ----------
@@ -340,7 +394,7 @@ async function postJson(path, body) {
 const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
 // ---------- collapsible filter section ----------
-function Section({ title, count, open, onToggle, children }) {
+function Section({ title, count, open, onToggle, onAll, allOn, children }) {
   return (
     <div style={{ borderTop: `1px solid ${V.border}` }}>
       <button
@@ -354,7 +408,20 @@ function Section({ title, count, open, onToggle, children }) {
           <span style={{ marginLeft: 'auto', background: '#2563eb', color: '#fff', borderRadius: 999, padding: '0 7px', fontSize: '0.72rem', lineHeight: '18px' }}>{count}</span>
         )}
       </button>
-      {open && <div style={{ padding: '0 0.2rem 0.7rem', display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>{children}</div>}
+      {open && (
+        <div style={{ padding: '0 0.2rem 0.7rem', display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+          {onAll && (
+            <button
+              type="button"
+              onClick={onAll}
+              style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: '0 0 2px', color: '#2563eb', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer' }}
+            >
+              {allOn ? 'Deselect all' : 'Select all'}
+            </button>
+          )}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -434,8 +501,15 @@ export default function RocketReach() {
 
   // options filled by the AI that are not in our fixed lists still show up (so nothing is hidden)
   const extra = (list, base) => list.filter((v) => !base.includes(v));
+  const cityOptions = (filters.countries || []).length ? filters.countries.flatMap((c) => COUNTRY_CITIES[c] || []) : COUNTRY_CITIES.India;
   const industryBaseValues = INDUSTRY_OPTIONS.flatMap((o) => o.values);
   const extraIndustries = extra(filters.industries, industryBaseValues);
+  const allOn = (key, opts) => opts.every((o) => (filters[key] || []).includes(o));
+  const setAll = (key, opts) => {
+    const cur = filters[key] || [];
+    const on = allOn(key, opts);
+    setF({ [key]: on ? cur.filter((x) => !opts.includes(x)) : [...new Set([...cur, ...opts])] });
+  };
 
   const activeChips = useMemo(() => {
     const chips = [];
@@ -446,8 +520,10 @@ export default function RocketReach() {
       if (o.values.some((x) => filters.industries.includes(x))) chips.push({ k: 'industry', v: o.label, label: o.label });
     });
     extraIndustries.forEach((v) => chips.push({ k: 'industries', v, label: v }));
+    (filters.countries || []).forEach((v) => chips.push({ k: 'countries', v, label: v }));
     filters.locations.forEach((v) => chips.push({ k: 'locations', v, label: v }));
     filters.company_names.forEach((v) => chips.push({ k: 'company_names', v, label: `Company: ${v}` }));
+    (filters.company_sizes || []).forEach((v) => chips.push({ k: 'company_sizes', v, label: `${v} employees` }));
     if (filters.min_employees) chips.push({ k: 'min_employees', v: 0, label: `${filters.min_employees}+ employees` });
     if (filters.keywords) chips.push({ k: 'keywords', v: '', label: `Keyword: ${filters.keywords}` });
     return chips;
@@ -479,7 +555,7 @@ export default function RocketReach() {
     try {
       const exclude = more ? [...seen, ...rows.map((r) => r.id)] : seen;
       const found = await (await postJson('/api/rocketreach/search', {
-        criteria: { ...f, limit }, exclude_ids: exclude, start: more ? nextStart : 1,
+        criteria: { ...f, locations: buildLocations(f), limit }, exclude_ids: exclude, start: more ? nextStart : 1,
       })).json();
       const incoming = found.results || [];
       if (more) {
@@ -513,8 +589,10 @@ export default function RocketReach() {
       const c = parsed.criteria || {};
       const next = {
         job_titles: c.job_titles || [], seniority: c.seniority || [], departments: c.departments || [],
-        locations: c.locations || [], industries: c.industries || [], company_names: c.company_names || [],
-        min_employees: Number(c.min_employees) || 0, keywords: c.keywords || '',
+        locations: (c.locations || []).filter((l) => !countryFromText(l)),
+        countries: [...new Set((c.locations || []).map(countryFromText).filter(Boolean))],
+        industries: c.industries || [], company_names: c.company_names || [],
+        min_employees: Number(c.min_employees) || 0, company_sizes: [], keywords: c.keywords || '',
       };
       setFilters(next);
       setVia(parsed.via || '');
@@ -571,7 +649,7 @@ export default function RocketReach() {
     const out = chosen.length ? chosen : rows;
     setExporting(true);
     try {
-      const res = await postJson('/api/rocketreach/export', { rows: out, source, user_id: userId });
+      const res = await postJson('/api/rocketreach/export', { rows: out.map((r) => ({ ...r, country: countryOfRow(r, filters.countries) })), source, user_id: userId });
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url; a.download = 'leads_template.xlsx';
@@ -598,26 +676,29 @@ export default function RocketReach() {
         </button>
       </div>
 
-      <Section title="Seniority" count={filters.seniority.length} {...sec('seniority')}>
+      <Section title="Country" count={(filters.countries || []).length} onAll={() => setAll('countries', COUNTRY_OPTIONS)} allOn={allOn('countries', COUNTRY_OPTIONS)} {...sec('country')}>
+        {COUNTRY_OPTIONS.map((o) => <Check key={o} label={o} checked={(filters.countries || []).includes(o)} onChange={() => setF({ countries: toggleIn(filters.countries || [], o) })} />)}
+      </Section>
+      <Section title="Seniority" count={filters.seniority.length} onAll={() => setAll('seniority', SENIORITY_OPTIONS)} allOn={allOn('seniority', SENIORITY_OPTIONS)} {...sec('seniority')}>
         {SENIORITY_OPTIONS.map((o) => <Check key={o} label={o} checked={filters.seniority.includes(o)} onChange={() => setF({ seniority: toggleIn(filters.seniority, o) })} />)}
       </Section>
-      <Section title="Job title" count={filters.job_titles.length} {...sec('title')}>
+      <Section title="Job title" count={filters.job_titles.length} onAll={() => setAll('job_titles', TITLE_OPTIONS)} allOn={allOn('job_titles', TITLE_OPTIONS)} {...sec('title')}>
         {[...TITLE_OPTIONS, ...extra(filters.job_titles, TITLE_OPTIONS)].map((o) => <Check key={o} label={o} checked={filters.job_titles.includes(o)} onChange={() => setF({ job_titles: toggleIn(filters.job_titles, o) })} />)}
       </Section>
-      <Section title="Department" count={filters.departments.length} {...sec('dept')}>
+      <Section title="Department" count={filters.departments.length} onAll={() => setAll('departments', DEPARTMENT_OPTIONS)} allOn={allOn('departments', DEPARTMENT_OPTIONS)} {...sec('dept')}>
         {[...DEPARTMENT_OPTIONS, ...extra(filters.departments, DEPARTMENT_OPTIONS)].map((o) => <Check key={o} label={o} checked={filters.departments.includes(o)} onChange={() => setF({ departments: toggleIn(filters.departments, o) })} />)}
       </Section>
-      <Section title="Industry" count={INDUSTRY_OPTIONS.filter((o) => o.values.some((x) => filters.industries.includes(x))).length + extraIndustries.length} {...sec('industry')}>
+      <Section title="Industry" count={INDUSTRY_OPTIONS.filter((o) => o.values.some((x) => filters.industries.includes(x))).length + extraIndustries.length} onAll={() => setAll('industries', industryBaseValues)} allOn={allOn('industries', industryBaseValues)} {...sec('industry')}>
         {INDUSTRY_OPTIONS.map((o) => <Check key={o.label} label={o.label} checked={o.values.some((x) => filters.industries.includes(x))} onChange={() => toggleIndustry(o)} />)}
         {extraIndustries.map((o) => <Check key={o} label={o} checked onChange={() => setF({ industries: filters.industries.filter((x) => x !== o) })} />)}
       </Section>
-      <Section title="Location" count={filters.locations.length} {...sec('location')}>
-        {[...LOCATION_OPTIONS, ...extra(filters.locations, LOCATION_OPTIONS)].map((o) => <Check key={o} label={o} checked={filters.locations.includes(o)} onChange={() => setF({ locations: toggleIn(filters.locations, o) })} />)}
+      <Section title="Location (cities)" count={filters.locations.length} onAll={() => setAll('locations', cityOptions)} allOn={allOn('locations', cityOptions)} {...sec('location')}>
+        {[...cityOptions, ...extra(filters.locations, cityOptions)].map((o) => <Check key={o} label={o} checked={filters.locations.includes(o)} onChange={() => setF({ locations: toggleIn(filters.locations, o) })} />)}
       </Section>
-      <Section title="Company size" count={filters.min_employees ? 1 : 0} {...sec('size')}>
-        <select value={filters.min_employees} onChange={(e) => setF({ min_employees: Number(e.target.value) })} style={{ ...sel, width: '100%' }} aria-label="Company size">
-          {SIZE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+      <Section title="Company size" count={(filters.company_sizes || []).length || (filters.min_employees ? 1 : 0)} onAll={() => setAll('company_sizes', SIZE_BUCKETS_UI)} allOn={allOn('company_sizes', SIZE_BUCKETS_UI)} {...sec('size')}>
+        {SIZE_BUCKETS_UI.map((o) => (
+          <Check key={o} label={`${o} employees`} checked={(filters.company_sizes || []).includes(o)} onChange={() => setF({ company_sizes: toggleIn(filters.company_sizes || [], o), min_employees: 0 })} />
+        ))}
       </Section>
 
       <button type="button" style={{ ...btn('#2563eb', busy), width: '100%', justifyContent: 'center', marginTop: 8 }} disabled={busy} onClick={() => submit('')}>
@@ -678,7 +759,7 @@ export default function RocketReach() {
             style={{ flex: 1, minWidth: 260, padding: '0.6rem 0.75rem', border: `1px solid ${V.border}`, borderRadius: 10, fontSize: '0.92rem', background: V.surface, color: V.strong }}
           />
           <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} aria-label="How many leads" style={sel}>
-            {[5, 10, 15, 25, 50].map((n) => <option key={n} value={n}>{n} leads</option>)}
+            {[5, 10, 15, 25, 50, 75, 100].map((n) => <option key={n} value={n}>{n} leads</option>)}
           </select>
           <label style={{ ...lbl, fontWeight: 500 }}>
             <input type="checkbox" checked={onlyPhone} onChange={(e) => setOnlyPhone(e.target.checked)} /> Only with phone
@@ -765,6 +846,7 @@ export default function RocketReach() {
                     <th style={{ padding: '8px 10px', width: 36, position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }} />
                     <th style={{ padding: '8px 10px', position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }}>Person</th>
                     <th style={{ padding: '8px 10px', position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }}>Company</th>
+                    <th style={{ padding: '8px 10px', position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }}>Country</th>
                     <th style={{ padding: '8px 10px', position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }}>Contact</th>
                     <th style={{ padding: '8px 10px', position: 'sticky', top: 0, background: 'var(--surface-sunken, #f8fafc)' }}>Profile</th>
                   </tr>
@@ -783,6 +865,7 @@ export default function RocketReach() {
                         <div style={{ fontWeight: 600, color: V.strong }}>{r.company || '-'}</div>
                         <div style={{ color: V.muted, fontSize: '0.8rem' }}>{r.location || ''}</div>
                       </td>
+                      <td style={{ padding: '10px', fontSize: '0.85rem' }}>{countryOfRow(r, filters.countries) || '-'}</td>
                       <td style={{ padding: '10px' }}>
                         {r.revealed || r.email || r.phone ? (
                           <>

@@ -69,6 +69,12 @@ model leads {
   owner             users?          @relation("OwnedLeads", fields: [user_id], references: [id], onDelete: SetNull)
   called_by         users?          @relation("CalledLeads", fields: [called_by_user_id], references: [id], onDelete: SetNull)
   email_history     email_history[]
+    linkedin_status       String?
+  linkedin_connect_at   DateTime? @db.Timestamptz(6)
+  linkedin_accepted_at  DateTime? @db.Timestamptz(6)
+  linkedin_message_at   DateTime? @db.Timestamptz(6)
+    country               String?
+ 
 }
 
 model EmailLeads {
@@ -238,21 +244,5 @@ model lead_transfers {
   @@index([lead_id])
   @@index([from_user_id])
   @@index([to_user_id])
-  @@index([created_at])
-}
-model lead_requests {
-  id              Int       @id @default(autoincrement())
-  from_user_id    Int
-  to_user_id      Int
-  leads_requested Int
-  note            String?
-  status          String    @default("pending")
-  created_at      DateTime  @default(now()) @db.Timestamptz(6)
-  done_at         DateTime? @db.Timestamptz(6)
-  done_by_user_id Int?
-
-  @@index([from_user_id])
-  @@index([to_user_id])
-  @@index([status])
   @@index([created_at])
 }

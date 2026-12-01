@@ -2,13 +2,13 @@ const axios = require('axios');
 const xlsx = require('xlsx');
 const prisma = require('../prismaClient');
 const RR_BASE = 'https://api.rocketreach.co/api/v2';
-const MAX_RESULTS = 50;
+const MAX_RESULTS = 100;
 const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
 
 // Same headers (same order) as the Leads page import template.
 const LEAD_TEMPLATE_COLUMNS = [
   'full_name', 'email', 'phone_number', 'whatsapp_number', 'company_name', 'role',
-  'linkedin_url', 'facebook_url', 'source', 'note', 'address', 'assigned_user_name',
+  'linkedin_url', 'facebook_url', 'source', 'note', 'address', 'country', 'assigned_user_name',
 ];
 
 const rrKey = () => (process.env.ROCKETREACH_API_KEY || '').trim();
@@ -34,6 +34,7 @@ function normalizeCriteria(c = {}) {
     company_names: list(c.company_names),
     min_employees: Number.isFinite(minEmp) && minEmp > 0 ? Math.round(minEmp) : null,
     keywords: clean(c.keywords),
+        company_sizes: list(c.company_sizes).filter((s) => SIZE_BUCKETS.some((b) => b[2] === s)),
     limit,
   };
 }
@@ -49,7 +50,7 @@ function basicParse(prompt) {
   if (lim) c.limit = Number(lim[1]);
 
   const emp = text.match(/(\d[\d,]*)\s*\+?\s*(?:employees|staff|people)/i);
-  if (emp) c.min_employees = Number(emp[1].replace(/,/g, ''));
+  if (emp) c.min_employees = Number(emp[1].replace(/,/g, '')) ;
 
   const loc = text.match(/\bin\s+(?:the\s+)?([A-Za-z][A-Za-z .]*?)(?=\s+(?:at|with|who|from|working|that|for)\b|[,.]|$)/i);
   if (loc) {
@@ -95,7 +96,7 @@ async function parseWithClaude(prompt) {
     'job_titles (array of strings), seniority (array, each one of: C-Suite, VP, Director, Manager, Head, Founder, Senior, Entry),',
     'departments (array, e.g. Marketing, Sales, Engineering, Finance, Operations, Product, IT, Human Resources),',
     'locations (array of full country/state/city names, e.g. "United States"), industries (array, e.g. "Software", "SaaS"),',
-    'company_names (array), min_employees (integer or null; "500+ employees" means 500), keywords (string), limit (integer 1-25, default 10).',
+    'company_names (array), min_employees (integer or null; "500+ employees" means 500), keywords (string), limit (integer 1-100, default 10).',
     'Use empty arrays / null / "" for anything the user did not state. Never invent filters.',
   ].join(' ');
   const { data } = await axios.post(
@@ -116,7 +117,7 @@ const PARSE_SYSTEM = [
   'Reply with ONLY one JSON object with exactly these keys:',
   'job_titles (array of strings), seniority (array, each one of: C-Suite, VP, Director, Manager, Head, Founder, Senior, Entry),',
   'departments (array), locations (array of full country/state/city names), industries (array of strings),',
-  'company_names (array), min_employees (integer or null), keywords (string), limit (integer 1-50, default 10).',
+  'company_names (array), min_employees (integer or null), keywords (string), limit (integer 1-100, default 10).',
   'RULES:',
   '1) "decision makers" / "decision-makers" / "owners" means seniority ["C-Suite","Founder","VP","Director"] and job_titles ["CEO","Founder","Co-Founder","Managing Director","Director","Owner","President","COO","CTO","CFO","VP","Head of Operations"].',
   '2) Split lists: "CEOs, founders and directors" becomes separate items in job_titles - never one combined string.',
@@ -278,8 +279,9 @@ async function searchPeople(req, res) {
     const haveUrl = new Set(existing.map((l) => normUrl(l.linkedin_url)).filter(Boolean));
     const haveEmail = new Set(existing.map((l) => clean(l.email).toLowerCase()).filter(Boolean));
 
-    for (let page = 0; page < 5 && out.length < c.limit && !exhausted; page += 1) {
-      const { data } = await rr().post('/person/search', { query: buildRrQuery(c), start, page_size: c.limit });
+    for (let page = 0; page < 8 && out.length < c.limit && !exhausted; page += 1) {
+      console.log('[RocketReach] query sent:', JSON.stringify(buildRrQuery(c)), 'start:', start, 'page_size:', Math.min(c.limit, 100));
+      const { data } = await rr().post('/person/search', { query: buildRrQuery(c), start, page_size:Math.min(c.limit, 100)});
       const profiles = Array.isArray(data.profiles) ? data.profiles : [];
       if (!profiles.length) { exhausted = true; break; }
       start += profiles.length;
@@ -372,7 +374,7 @@ async function exportExcel(req, res) {
 
     const data = people.map((r) => [
       clean(r.name), clean(r.email).toLowerCase(), clean(r.phone), '', clean(r.company), clean(r.role),
-      clean(r.linkedin_url), '', source, '', clean(r.location), user.employee_name,
+      clean(r.linkedin_url), '', source, '', clean(r.location), clean(r.country), user.employee_name,
     ]);
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([LEAD_TEMPLATE_COLUMNS, ...data]), 'Leads');
