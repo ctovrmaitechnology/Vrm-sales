@@ -17,6 +17,7 @@ const { runAutoCallCheck } = require('./services/autoCallService');
 const {
   isFollowUpCheckRunning,
   setFollowUpCheckRunning,
+  resumeInterruptedEmailCampaign,
 } = require('./controllers/emailController');
 
 const app = express();
@@ -156,6 +157,10 @@ cron.schedule('0 9,11,13,15,17,19 * * *', async () => {    try {
 // Start server
 const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  // continue an email campaign that a restart cut short
+  setTimeout(() => {
+    resumeInterruptedEmailCampaign().catch((e) => console.error('Email campaign resume failed:', e.message));
+  }, 5000);
 });
 
 // Graceful shutdown
