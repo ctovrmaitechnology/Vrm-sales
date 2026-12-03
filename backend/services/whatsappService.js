@@ -83,7 +83,10 @@ async function sendWhatsAppTemplateByName(user, templateName, language, options 
       ? process.env[mediaIdEnvKey]
       : process.env.WHATSAPP_TEMPLATE_HEADER_IMAGE_MEDIA_ID || ''
   ).trim();
-  const headerImageUrl = String(process.env.WHATSAPP_TEMPLATE_HEADER_IMAGE_URL || '').trim();
+  const headerImageUrl = String(
+    process.env[`WHATSAPP_TEMPLATE_HEADER_IMAGE_URL_${templateEnvSuffix}`] ||
+    process.env.WHATSAPP_TEMPLATE_HEADER_IMAGE_URL || ''
+  ).trim();
   let headerImage;
 
   if (usesImageHeader) {
