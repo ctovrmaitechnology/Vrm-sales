@@ -246,6 +246,23 @@ const liSourceKey = (source) => {
   return null;
 };
 const linkedinHref = (u) => (/^https?:\/\//i.test(String(u).trim()) ? String(u).trim() : `https://${String(u).trim()}`);
+// valid = a linkedin.com profile link (/in/name). "-", "—", "N/A", other sites or random text are NOT valid
+const isValidLinkedinUrl = (u) => /^(https?:\/\/)?([a-z0-9-]+\.)?linkedin\.com\/in\/[^\s/?#]+/i.test(String(u || '').trim());
+// LinkedIn filter options, in this order
+const LINKEDIN_FILTER_OPTIONS = [
+  { value: '', label: 'All LinkedIn' },
+  { value: 'has_url', label: 'Leads with LinkedIn URL' },
+  { value: 'no_url', label: 'Leads without valid LinkedIn URL' },
+  { value: 'sent', label: 'Connection request sent' },
+  { value: 'accepted', label: 'Connection request accepted' },
+  { value: 'message_sent', label: 'First message sent' },
+];
+// a later stage also counts as the earlier ones (accepted => request was sent too)
+const LINKEDIN_STAGE_MATCH = {
+  sent: ['connect_sent', 'accepted', 'message_sent'],
+  accepted: ['accepted', 'message_sent'],
+  message_sent: ['message_sent'],
+};
 const LEAD_STATUS_STYLES = {
   '': { background: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1' },
   interested: { background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' },

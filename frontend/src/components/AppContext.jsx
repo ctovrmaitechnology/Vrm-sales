@@ -7,11 +7,12 @@ export const AppProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('vrm_theme') || 'light';
   });
-
   const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    window.setTimeout(() => root.classList.remove('theme-switching'), 400);
   };
-
   useEffect(() => {
     localStorage.setItem('vrm_theme', theme);
     document.documentElement.setAttribute('data-theme', theme);

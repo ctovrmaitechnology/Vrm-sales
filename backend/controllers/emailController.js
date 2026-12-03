@@ -193,14 +193,13 @@ async function startCampaign(req, res) {
                 `Sent to ${user.email} (Attempt ${attempts}, Message ID: ${brevoResult?.messageId || "accepted"})`
               );
 
-              // Trigger WhatsApp ONLY after successful email sending
-              if (!user.isCompanyContact) {
+              // The email campaign sends email only. WhatsApp has its own campaign.
+              // (add EMAIL_CAMPAIGN_SENDS_WHATSAPP=true to .env to bring the old behaviour back)
+              if (!user.isCompanyContact && process.env.EMAIL_CAMPAIGN_SENDS_WHATSAPP === 'true') {
                 try {
                   if (isWhatsAppEnabled()) {
                     const industry = detectIndustry(user.email);
                     await sendWhatsAppTemplate(user, industry, leadProduct);
-                  } else {
-                    logWhatsAppDisabled();
                   }
                 } catch (waErr) {
                   console.log(`Unexpected WhatsApp flow error for ${user.email}:`, waErr.message);
