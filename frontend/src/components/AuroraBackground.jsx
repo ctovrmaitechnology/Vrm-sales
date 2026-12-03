@@ -127,4 +127,4 @@ const AuroraBackground = () => {
   );
 };
 
-export default AuroraBackground;
+export default React.memo(AuroraBackground);
