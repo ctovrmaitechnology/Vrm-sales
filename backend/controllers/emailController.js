@@ -6,6 +6,24 @@ const { sendInitialEmail, setWaitProgressCallback, clearWaitProgressCallback } =
 const { sendWhatsAppTemplate } = require('../services/whatsappService');
 const { detectIndustry, delay, isWhatsAppEnabled, logWhatsAppDisabled, normalizeLeadProduct } = require('../utils/helpers');
 const { runFollowUpEmailCheck } = require('../services/followUpService');
+const fs = require('fs');
+const path = require('path');
+
+// An email campaign survives a backend restart: the leads still to be mailed are saved in this file,
+// and the server continues them when it starts again (leads already sent are skipped automatically).
+const CAMPAIGN_STATE_FILE = path.join(__dirname, '..', 'data', 'email-campaign-state.json');
+function saveCampaignState(state) {
+  try {
+    fs.mkdirSync(path.dirname(CAMPAIGN_STATE_FILE), { recursive: true });
+    fs.writeFileSync(CAMPAIGN_STATE_FILE, JSON.stringify(state));
+  } catch (e) { console.error('Could not save email campaign state:', e.message); }
+}
+function clearCampaignState() {
+  try { fs.unlinkSync(CAMPAIGN_STATE_FILE); } catch (e) { /* nothing was saved */ }
+}
+function readCampaignState() {
+  try { return JSON.parse(fs.readFileSync(CAMPAIGN_STATE_FILE, 'utf8')); } catch (e) { return null; }
+}
 
 const EXCEL_PRODUCT_MODE = 'excel';
 let emailCampaignRunning = false;
@@ -112,6 +130,13 @@ async function startCampaign(req, res) {
       emailCampaignRunning = false;
       return res.status(400).json({ success: false, error: 'No unsent eligible leads were found for this selection.' });
     }
+
+    saveCampaignState({
+      product: requestedProduct,
+      emails: users.filter((u) => !u.isCompanyContact && u.email).map((u) => u.email),
+      companyIds: users.filter((u) => u.isCompanyContact).map((u) => u.id),
+      savedAt: new Date().toISOString()
+    });
 
     emailCampaignProgress = {
       running: true,
@@ -279,6 +304,7 @@ async function startCampaign(req, res) {
         console.error("Error in background campaign execution:", error.message);
       } finally {
         clearWaitProgressCallback();
+        clearCampaignState();
         emailCampaignRunning = false;
         emailCampaignPaused = false;
         emailCampaignProgress.running = false;
@@ -304,6 +330,22 @@ async function startCampaign(req, res) {
       res.status(500).json({ success: false, error: error.message });
     }
   }
+}
+
+// Called once when the backend starts: continue a campaign that a restart interrupted.
+async function resumeInterruptedEmailCampaign() {
+  const state = readCampaignState();
+  if (!state) return;
+  const age = Date.now() - new Date(state.savedAt || 0).getTime();
+  if (!(age < 72 * 60 * 60 * 1000)) { clearCampaignState(); return; }   // older than 3 days: ignore
+  const body = { product: state.product };
+  if (state.emails && state.emails.length) body.selectedEmails = state.emails;
+  else if (state.companyIds && state.companyIds.length) body.selectedCompanyIds = state.companyIds;
+  else { clearCampaignState(); return; }
+  console.log(`Resuming interrupted email campaign (${(state.emails || state.companyIds).length} contacts to check)...`);
+  const fakeRes = { headersSent: true, json() {}, status() { return this; } };
+  await startCampaign({ body }, fakeRes);
+  if (!emailCampaignRunning) clearCampaignState();   // nothing left to send
 }
 
 function getCampaignStatus(req, res) {
@@ -410,6 +452,7 @@ function setFollowUpCheckRunning(status) {
 
 module.exports = {
   startCampaign,
+  resumeInterruptedEmailCampaign,
   getCampaignStatus,
   pauseEmailCampaign,
   resumeEmailCampaign,
