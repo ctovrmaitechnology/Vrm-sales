@@ -847,7 +847,7 @@ const WhatsApp = () => {
                                   <span style={{ fontSize: '0.9rem', lineHeight: 1, color: '#dc2626' }}>●</span>
                                   <span>{tmpl.templateName}: Failed</span>
                                 </div>
-                                <div style={{ paddingLeft: '0.85rem', fontSize: '0.72rem', color: '#ef4444', fontWeight: 500 }}>
+                                <div title={formatFailureReason(tStatus?.failureReason || lead.failureReason || 'Message Undeliverable')} style={{ paddingLeft: '0.85rem', fontSize: '0.72rem', color: '#ef4444', fontWeight: 500, maxWidth: '260px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {formatFailureReason(tStatus?.failureReason || lead.failureReason || 'Message Undeliverable')}
                                 </div>
                               </div>
@@ -997,16 +997,26 @@ const WhatsApp = () => {
           >
             <ChevronLeft size={16} />
           </button>
-          {Array.from({ length: tablePagination.pageCount }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`wa-pg-num-btn ${p === tablePagination.page ? 'wa-pg-num-active' : ''}`}
-              onClick={() => tablePagination.setPage(p)}
-            >
-              {p}
-            </button>
-          ))}
+          {(() => {
+            // show first, last and a few pages around the current one, with … in between
+            const pages = [];
+            for (let p = 1; p <= tablePagination.pageCount; p++) {
+              if (p === 1 || p === tablePagination.pageCount || Math.abs(p - tablePagination.page) <= 2) pages.push(p);
+              else if (pages[pages.length - 1] !== '…') pages.push('…');
+            }
+            return pages.map((p, i) => (p === '…' ? (
+              <span key={`gap-${i}`} style={{ padding: '0 6px', color: '#94a3b8' }}>…</span>
+            ) : (
+              <button
+                key={p}
+                type="button"
+                className={`wa-pg-num-btn ${p === tablePagination.page ? 'wa-pg-num-active' : ''}`}
+                onClick={() => tablePagination.setPage(p)}
+              >
+                {p}
+              </button>
+            )));
+          })()}
           <button
             type="button"
             className="wa-pg-nav-btn"

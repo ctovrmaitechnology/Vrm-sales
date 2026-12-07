@@ -21,9 +21,9 @@ function getEntryTimestamp(item) {
   return null;
 }
 
-export default function useTablePagination(items) {
+export default function useTablePagination(items, initialPageSize = 100) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(100);
+  const [pageSize, setPageSize] = useState(initialPageSize);
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageItems = useMemo(() => {
