@@ -56,7 +56,8 @@ const Users = () => {
       return result.data;
     },
   });
-  const users = usersQuery.data?.rows || [];
+    // people who moved to another team (kept for their past calls) are listed after the current members
+  const users = [...(usersQuery.data?.rows || [])].sort((a, b) => Number(!!a.left_team) - Number(!!b.left_team));
   const teams = usersQuery.data?.teams || [];
   const ownTeam = usersQuery.data?.own_team || null;
   const totalLeadsToday = users.reduce((sum, u) => sum + (u.leads_today || 0), 0);
@@ -438,7 +439,7 @@ const [deletingId, setDeletingId] = useState(null);
 
         <TableFilters {...usersFilters} searchPlaceholder="Search employees..." />
 
-        <div className="table-container users-table-box" style={{ marginTop: '0.75rem' }}>
+        <div className="table-container users-table-box" style={{ marginTop: '0.75rem', maxHeight: 'none', height: 'auto', overflowX: 'auto' }}>
           <table className="users-table">
             <thead>
               <tr>
@@ -473,7 +474,7 @@ const [deletingId, setDeletingId] = useState(null);
                   .toUpperCase();
                 const isSelected = String(user.id) === selectedUserId;
                 return (
-                  <tr key={user.id} style={{ backgroundColor: isSelected ? 'rgba(239, 246, 255, 0.5)' : undefined }}>
+                  <tr key={user.id} style={{ backgroundColor: isSelected ? 'rgba(239, 246, 255, 0.5)' : (user.left_team ? '#f8fafc' : undefined) }}>
                     <td style={{ textAlign: 'center', fontWeight: 600, color: '#64748b' }}>
                       {(usersPagination.page - 1) * usersPagination.pageSize + idx + 1}
                     </td>
@@ -579,7 +580,7 @@ const [deletingId, setDeletingId] = useState(null);
                         {user.followups_total || 0}
                       </span>
                     </td>
-                    <td style={{ fontSize: '0.78rem', color: '#475569', maxWidth: '260px', whiteSpace: 'normal' }}>
+                    <td title={user.followup_status || ''} style={{ fontSize: '0.78rem', color: '#475569', maxWidth: '260px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {user.followup_status || '-'}
                     </td>
                     <td style={{ textAlign: 'right' }}>
