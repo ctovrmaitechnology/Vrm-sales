@@ -127,7 +127,7 @@ async function importManualLeads(req, res) {
         whatsapp_number: getImportPhoneText(row, 'whatsapp_number'),
         company_name: getImportText(row, 'company_name', 'company'),
         role: getImportText(row, 'role', 'designation'),
-        linkedin_url: getImportText(row, 'linkedin_url'),
+        linkedin_url: /linkedin\.com\/in\//i.test(getImportText(row, 'linkedin_url')) ? getImportText(row, 'linkedin_url') : '',
         facebook_url: getImportText(row, 'facebook_url'),
         source: getImportText(row, 'source') || 'Manual Entry',
         note: getImportText(row, 'note'),
@@ -1093,13 +1093,23 @@ if (!inScope(scope, lead.user_id)) {
     }
     const existing = await prisma.leads.findUnique({
       where: { id },
-      select: { is_called: true, called_by_user_id: true, called_at: true },
+      select: { is_called: true, called_by_user_id: true, called_at: true, called_team_id: true },
     });
     if (!existing) {
       return res.status(404).json({ error: 'Lead not found.' });
     }
     const changed = nextCalled && (!existing.is_called || existing.called_by_user_id !== nextCaller);
     const calledAt = !nextCalled ? null : changed ? new Date() : existing.called_at;
+    // Team this call is credited to. Set when the lead first becomes called or the caller changes, then kept.
+    let calledTeamId = existing.called_team_id;
+    if (!nextCalled) {
+      calledTeamId = null;
+    } else if (changed) {
+      const caller = nextCaller
+        ? await prisma.users.findUnique({ where: { id: nextCaller }, select: { team_id: true } })
+        : null;
+      calledTeamId = caller ? caller.team_id : null;
+    }
 
     const updated = await prisma.leads.update({
       where: { id },
@@ -1107,6 +1117,7 @@ if (!inScope(scope, lead.user_id)) {
         is_called: nextCalled,
         called_by_user_id: nextCaller,
         called_at: calledAt,
+        called_team_id: calledTeamId,
         updated_at: new Date(),
       },
       select: {
@@ -1116,8 +1127,19 @@ if (!inScope(scope, lead.user_id)) {
         called_by: { select: { employee_name: true } },
       },
     });
+// Call log: one entry per person per lead, kept for good. Transfers, re-assignments and team moves never remove it.
+    if (nextCalled && nextCaller && changed) {
+      try {
+        await prisma.call_log.createMany({
+          data: [{ lead_id: id, user_id: nextCaller, team_id: calledTeamId, called_at: calledAt || new Date() }],
+          skipDuplicates: true,
+        });
+      } catch (logError) {
+        console.error('Failed to write the call log:', logError.message);
+      }
+    }
     return res.json({ success: true, data: updated });
-  } catch (err) {
+    } catch (err) {
     console.error('Failed to update call status:', err.message);
     return res.status(500).json({ error: 'Failed to update call status.' });
   }
