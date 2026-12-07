@@ -51,8 +51,9 @@ model leads {
   user_id           Int?
   is_called         Boolean         @default(false)
   called_by_user_id Int?
+  called_team_id    Int?
   called_at         DateTime?       @db.Timestamptz(6)
-    transferred_at            DateTime?       @db.Timestamptz(6)
+  transferred_at            DateTime?       @db.Timestamptz(6)
   transferred_from_user_id  Int?
   transferred_from_team_id  Int?
     lead_status       String?
@@ -245,4 +246,15 @@ model lead_transfers {
   @@index([from_user_id])
   @@index([to_user_id])
   @@index([created_at])
+}
+model call_log {
+  id        Int      @id @default(autoincrement())
+  lead_id   Int
+  user_id   Int
+  team_id   Int?
+  called_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([lead_id, user_id], map: "call_log_lead_user_key")
+  @@index([user_id, called_at], map: "idx_call_log_user_time")
+  @@index([team_id, called_at], map: "idx_call_log_team_time")
 }

@@ -447,7 +447,7 @@ const [deletingId, setDeletingId] = useState(null);
                 <th style={{ textAlign: 'center' }}>Leads Assigned</th>
                 <th style={{ textAlign: 'center' }}>Companies</th>
                 <th style={{ textAlign: 'center' }}>Email Attempts</th>
-                <th style={{ textAlign: 'center' }}>Called</th>
+                <th style={{ textAlign: 'center' }}>Called (this team / all teams)</th>
                 <th style={{ textAlign: 'center' }}>Leads (today)</th>
                 <th style={{ textAlign: 'center' }}>Calls (today)</th>
                 <th style={{ textAlign: 'center' }}>Interested (today / overall)</th>
@@ -498,7 +498,14 @@ const [deletingId, setDeletingId] = useState(null);
                           {initials}
                         </div>
                         <div>
-                          <div style={{ fontWeight: 600, color: '#0f172a' }}>{user.employee_name}</div>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                            {user.employee_name}
+                            {user.left_team && (
+                              <span style={{ marginLeft: 8, padding: '1px 8px', borderRadius: 999, background: '#f1f5f9', color: '#64748b', fontSize: '0.7rem', fontWeight: 600 }}>
+                                Now in {user.team_name || 'no team'}
+                              </span>
+                            )}
+                          </div>
                           <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                             ID: #{user.id}
                             {' · '}
@@ -524,7 +531,7 @@ const [deletingId, setDeletingId] = useState(null);
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <span style={{ display: 'inline-block', minWidth: '32px', padding: '3px 10px', borderRadius: '12px', background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', fontWeight: 600, fontSize: '0.8rem' }}>
-                        {user._count?.called_leads || 0}
+                        {user.calls_team_total ?? user._count?.called_leads ?? 0} / {user.calls_all_teams ?? user._count?.called_leads ?? 0}
                       </span>
                     </td>
                     <td style={{ textAlign: 'center' }}>

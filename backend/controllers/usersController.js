@@ -303,30 +303,45 @@ function getIstDay(dateStr, daysAgo) {
 // Team Directory data: one row per employee with today's lead and call counts (India time).
 // Admin / Super Admin may pick any team (?team_id=3, ?team_id=unassigned, or all).
 // Team Leads and Callers always get only their own team, whatever they ask for.
+// Calls come from the call log: a person keeps every call they made, and each team keeps the calls made under it.
 async function getTeamReport(req, res) {
   try {
     const me = req.user;
     const isAdmin = me.role === 'admin' || me.role === 'super_admin';
-    const where = { is_active: true };
+    let where = { is_active: true };
+    let viewTeam; // undefined = all teams, null = unassigned, a number = that team
 
     if (isAdmin) {
       const raw = req.query.team_id;
       if (raw === 'unassigned') {
         where.team_id = null;
+        viewTeam = null;
       } else if (raw !== undefined && raw !== '' && raw !== 'all') {
         const teamId = Number(raw);
         if (!Number.isInteger(teamId) || teamId < 1) {
           return res.status(400).json({ success: false, error: 'Invalid team.' });
         }
         where.team_id = teamId;
+        viewTeam = teamId;
       }
     } else if (me.team_id) {
       where.team_id = me.team_id;
+      viewTeam = me.team_id;
     } else {
       where.id = me.id; // not in a team yet: only themselves
     }
 
     const day = getIstDay(undefined, 0);
+    // A team view counts only the calls made under that team; people who left it still show up with those calls.
+    const teamLogFilter = viewTeam === undefined ? {} : { team_id: viewTeam };
+    if (viewTeam !== undefined) {
+      const callers = await prisma.call_log.groupBy({ by: ['user_id'], where: teamLogFilter });
+      const formerIds = callers.map((g) => g.user_id);
+      if (formerIds.length) {
+        const { team_id: currentTeam, ...restWhere } = where;
+        where = { ...restWhere, OR: [{ team_id: currentTeam }, { id: { in: formerIds } }] };
+      }
+    }
     const users = await prisma.users.findMany({
       where,
       orderBy: { employee_name: 'asc' },
@@ -334,7 +349,7 @@ async function getTeamReport(req, res) {
     });
     const ids = users.map((u) => u.id);
 
-    const [leadGroups, callGroups, teams] = await Promise.all([
+    const [leadGroups, teams] = await Promise.all([
       ids.length
         ? prisma.leads.groupBy({
           by: ['user_id'],
@@ -342,17 +357,21 @@ async function getTeamReport(req, res) {
           _count: { _all: true },
         })
         : [],
-      ids.length
-        ? prisma.leads.groupBy({
-          by: ['called_by_user_id'],
-          where: { is_called: true, called_by_user_id: { in: ids }, called_at: { gte: day.start, lte: day.end } },
-          _count: { _all: true },
-        })
-        : [],
       isAdmin
         ? prisma.teams.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } })
         : Promise.resolve([]),
     ]);
+
+    const [logToday, logTeam, logAll] = ids.length
+      ? await Promise.all([
+        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, called_at: { gte: day.start, lte: day.end }, ...teamLogFilter }, _count: { _all: true } }),
+        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, ...teamLogFilter }, _count: { _all: true } }),
+        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids } }, _count: { _all: true } }),
+      ])
+      : [[], [], []];
+    const callsToday = new Map(logToday.map((g) => [g.user_id, g._count._all]));
+    const callsInTeam = new Map(logTeam.map((g) => [g.user_id, g._count._all]));
+    const callsAllTeams = new Map(logAll.map((g) => [g.user_id, g._count._all]));
 
     const [fu, fuNotes] = await Promise.all([
       getFollowUpCounts(ids, day.start, day.end),
@@ -376,7 +395,6 @@ async function getTeamReport(req, res) {
     const transferCount = (list, key, id) => list.find((g) => g[key] === id)?._count._all || 0;
     const statusCount = (list, id, status) => list.find((g) => g.called_by_user_id === id && g.lead_status === status)?._count._all || 0;
     const leadsToday = new Map(leadGroups.map((g) => [g.user_id, g._count._all]));
-    const callsToday = new Map(callGroups.map((g) => [g.called_by_user_id, g._count._all]));
 
     const creditAll = await creditedLeadCounts(ids);
     const creditToday = await creditedLeadCounts(ids, day.start, day.end);
@@ -386,6 +404,9 @@ async function getTeamReport(req, res) {
       team_name: u.team?.name || null,
       leads_today: (creditToday ? creditToday.get(u.id) : leadsToday.get(u.id)) || 0,
       calls_today: callsToday.get(u.id) || 0,
+      calls_team_total: callsInTeam.get(u.id) || 0,
+      calls_all_teams: callsAllTeams.get(u.id) || 0,
+      left_team: viewTeam !== undefined && (u.team_id ?? null) !== viewTeam,
       followups_today: fu.today.get(u.id) || 0,
       followups_total: fu.total.get(u.id) || 0,
       followup_status: summarizeNotes(fuNotes.get(u.id) || []),
@@ -441,7 +462,7 @@ function finishSheet(sheet, statusCol, statusWidth) {
 }
 
 async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
-  const [users, teams, leads, calls, transfers] = await Promise.all([
+  const [users, teams, leads, calls, transfers, callLog] = await Promise.all([
     prisma.users.findMany({
       where: { is_active: true },
       orderBy: { employee_name: 'asc' },
@@ -454,18 +475,23 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     }),
     prisma.leads.findMany({
       where: { is_called: true, called_by_user_id: { not: null }, called_at: { lte: rangeEnd } },
-         select: { called_by_user_id: true, called_at: true, lead_status: true, lead_status_at: true },
+      select: { called_by_user_id: true, called_at: true, lead_status: true, lead_status_at: true },
     }),
     // leads sent to / received from other teams in the selected date range
     prisma.lead_transfers.findMany({
       where: { created_at: { gte: rangeStart, lte: rangeEnd } },
       select: { from_user_id: true, to_user_id: true },
     }).catch(() => []),
+    // every call ever logged, with the team it was made under
+    prisma.call_log.findMany({
+      where: { called_at: { lte: rangeEnd } },
+      select: { user_id: true, team_id: true, called_at: true },
+    }),
   ]);
 
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const blank = () => ({
-    callsDay: 0, leadsDay: 0, callsAll: 0, leadsAll: 0,
+    callsDay: 0, leadsDay: 0, callsAll: 0, callsAllTeams: 0, leadsAll: 0,
     liConDay: 0, liConAll: 0, liAccDay: 0, liAccAll: 0, liMsgDay: 0, liMsgAll: 0,
     intDay: 0, intAll: 0, convDay: 0, convAll: 0,
     fuDay: 0, fuAll: 0, notes: [],
@@ -518,10 +544,20 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     count(l.linkedin_accepted_at, 'liAccDay', 'liAccAll');
     count(l.linkedin_message_at, 'liMsgDay', 'liMsgAll');
   }
+  // Calls come from the call log: each call counts once, for the person and for the team they were in when they made it.
+  const teamCalls = new Map(); // "teamId:userId" -> { day, all }  (teamId 0 = not in a team)
+  for (const c of callLog) {
+    const p = people.get(c.user_id); if (!p) continue;
+    p.callsAllTeams++;
+    const tkey = `${c.team_id || 0}:${c.user_id}`;
+    if (!teamCalls.has(tkey)) teamCalls.set(tkey, { day: 0, all: 0 });
+    const tc = teamCalls.get(tkey);
+    tc.all++;
+    if (inDay(c.called_at)) tc.day++;
+  }
+  // Interested / Converted still follow the person who called the lead
   for (const c of calls) {
     const p = people.get(c.called_by_user_id); if (!p) continue;
-    p.callsAll++;
-    if (inDay(c.called_at)) p.callsDay++;
     const sk = STATUS_KEYS[c.lead_status];
     if (sk) {
       p[sk[1]]++;
@@ -530,7 +566,22 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
   }
 
   const totalOf = (list) => keys.map((k) => list.reduce((n, x) => n + x[k], 0));
-  const COLS = 18;
+  // the "all teams" column sits right after "Calls (overall, this team)" and is never added into totals
+  const withAllTeams = (values, allTeams) => { const v = [...values]; v.splice(3, 0, allTeams); return v; };
+  // Rows for one team's block: current members show everything; people who left show only the calls they made in this team.
+  const rowsForTeam = (teamId, label) => {
+    const tk = teamId || 0;
+    const rows = [];
+    for (const [id, p] of people) {
+      const tc = teamCalls.get(`${tk}:${id}`);
+      const isCurrent = p.team === label;
+      if (!isCurrent && !tc) continue;
+      const base = isCurrent ? p : { ...blank(), name: `${p.name} (now in ${p.team})`, callsAllTeams: p.callsAllTeams };
+      rows.push({ ...base, callsDay: tc ? tc.day : 0, callsAll: tc ? tc.all : 0 });
+    }
+    return rows;
+  };
+  const COLS = 19;
   const sheet = workbook.addWorksheet('Team Report');
   sheet.columns = [{ width: 18 }, ...Array.from({ length: COLS - 2 }, () => ({ width: 12 })), { width: 50 }];
 
@@ -553,10 +604,10 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
     }
   };
 
-  const blockHeaders = ['Person', 'Calls (day)', 'Leads (day)', 'Calls (overall)', 'Leads (overall)', 'LinkedIn Connect Sent (day)', 'LinkedIn Connect Sent (overall)', 'LinkedIn Accepted (day)', 'LinkedIn Accepted (overall)', 'LinkedIn First Message (day)', 'LinkedIn First Message (overall)', 'Interested (day)', 'Interested (overall)', 'Converted (day)', 'Converted (overall)', 'Follow-ups Today', 'Overall Follow-ups', 'Follow-up Status'];
+  const blockHeaders = ['Person', 'Calls (day)', 'Leads (day)', 'Calls (overall, this team)', 'Calls (overall, all teams)', 'Leads (overall)', 'LinkedIn Connect Sent (day)', 'LinkedIn Connect Sent (overall)', 'LinkedIn Accepted (day)', 'LinkedIn Accepted (overall)', 'LinkedIn First Message (day)', 'LinkedIn First Message (overall)', 'Interested (day)', 'Interested (overall)', 'Converted (day)', 'Converted (overall)', 'Follow-ups Today', 'Overall Follow-ups', 'Follow-up Status'];
 
   const addBlock = (name, members) => {
-    // Team name: one merged cell across all 8 columns
+    // Team name: one merged cell across all columns
     const titleRow = sheet.addRow([name]);
     sheet.mergeCells(titleRow.number, 1, titleRow.number, COLS);
     const t = sheet.getCell(titleRow.number, 1);
@@ -573,24 +624,24 @@ async function addTeamReportSheet(workbook, rangeStart, rangeEnd) {
       empty.getCell(1).font = { italic: true, color: { argb: 'FF94A3B8' } };
     }
     for (const p of members) {
-      styleRowCells(sheet.addRow([p.name, ...keys.map((k) => p[k]), summarizeNotes(p.notes, '\n') || '-']));
+      styleRowCells(sheet.addRow([p.name, ...withAllTeams(keys.map((k) => p[k]), p.callsAllTeams), summarizeNotes(p.notes, '\n') || '-']));
     }
-    styleRowCells(sheet.addRow(['TEAM TOTAL', ...totalOf(members), '']), { fill: 'FFDBEAFE', bold: true });
+    styleRowCells(sheet.addRow(['TEAM TOTAL', ...withAllTeams(totalOf(members), ''), '']), { fill: 'FFDBEAFE', bold: true });
     sheet.addRow([]);
   };
 
   const listed = [];
   for (const team of teams) {
-    const members = [...people.values()].filter((p) => p.team === team.name);
+    const members = rowsForTeam(team.id, team.name);
     listed.push(...members);
     addBlock(team.name, members);
   }
-  const unassigned = [...people.values()].filter((p) => p.team === UNASSIGNED);
+  const unassigned = rowsForTeam(null, UNASSIGNED);
   if (unassigned.length) {
     listed.push(...unassigned);
     addBlock(UNASSIGNED, unassigned);
   }
-  styleRowCells(sheet.addRow(['GRAND TOTAL', ...totalOf(listed), '']), { fill: 'FF1E3A8A', bold: true, color: 'FFFFFFFF' });
+  styleRowCells(sheet.addRow(['GRAND TOTAL', ...withAllTeams(totalOf(listed), ''), '']), { fill: 'FF1E3A8A', bold: true, color: 'FFFFFFFF' });
   finishSheet(sheet, COLS, 50);
 }
 
