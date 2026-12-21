@@ -6,7 +6,7 @@ import TeamsPanel from '../components/TeamsPanel';
 import { ROLE_LABELS, getUser, isAdmin } from '../utils/auth';
 import TablePagination from '../components/TablePagination';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 import useTablePagination from '../hooks/useTablePagination';
 const API_BASE_URL = import.meta.env.VITE_BACKEND_BASE_URL || '';
 const apiUrl = (path) => `${API_BASE_URL}${path}`;
@@ -43,7 +43,7 @@ const Users = () => {
   const admin = isAdmin(); // Team Leads and Callers get a read-only view
   const me = getUser();
   // 'all', 'unassigned' or a team id. Only admins can switch; everyone else always gets their own team.
-  const [teamFilter, setTeamFilter] = useState('all');
+  const [teamFilter, setTeamFilter] = usePersistentState('users:team', 'all');
   const usersQuery = useQuery({
     queryKey: ['team-report', admin ? teamFilter : 'own'],
     queryFn: async () => {
@@ -94,7 +94,7 @@ const [deletingId, setDeletingId] = useState(null);
   const history = historyQuery.data || null;
   const loading = usersQuery.isLoading;
   const historyLoading = historyQuery.isFetching;
-  const usersFilters = useTableFilters(users, USER_FILTER_CONFIG);
+  const usersFilters = useTableFilters(users, { ...USER_FILTER_CONFIG, persistKey: 'users' });
   const assignedLeadFilters = useTableFilters(history?.leads || [], USER_LEAD_FILTER_CONFIG);
   const assignedCompanyFilters = useTableFilters(history?.companies || [], USER_COMPANY_FILTER_CONFIG);
   const emailHistoryFilters = useTableFilters(history?.email_history || [], EMAIL_HISTORY_FILTER_CONFIG);

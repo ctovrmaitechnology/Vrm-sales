@@ -451,7 +451,7 @@ async function getAllActiveLeads() {
 }
 
 // scope: null = every lead (admin); otherwise an array of employee IDs whose leads may be seen.
-async function getManualLeads(scope = null) {
+async function getManualLeads(scope = null, access = null) {
   // leads this user's team sent to another team stay visible (read only)
   let sentIds = [];
   if (scope) {
@@ -468,7 +468,7 @@ async function getManualLeads(scope = null) {
   }
   const rows = await prisma.leads.findMany({
     where: scope
-      ? { OR: [{ user_id: { in: scope } }, ...(sentIds.length ? [{ id: { in: sentIds } }] : [])] }
+      ? { OR: [access ? access.where : { user_id: { in: scope } }, ...(sentIds.length ? [{ id: { in: sentIds } }] : [])] }
       : {
         OR: [
           { source: 'Manual Entry' },
@@ -507,6 +507,7 @@ async function getManualLeads(scope = null) {
       linkedin_status: true,
       interested_at: true,
       transferred_at: true,
+       uploaded_team_id: true,
       transferred_from_user_id: true,
       transferred_from_team_id: true,
       owner: { select: { employee_name: true, team_id: true } },
@@ -566,7 +567,7 @@ async function getManualLeads(scope = null) {
   return rows.map((r) => ({
     ...r,
     followup_emails_sent: byLead.get(r.id) || 0,
-    read_only: scope ? !scope.includes(r.user_id) : false,
+    read_only: scope ? (access ? !access.can(r) : !scope.includes(r.user_id)) : false,
     transfer: r.transferred_at
       ? {
           at: r.transferred_at,
@@ -590,9 +591,12 @@ async function getActiveUserById(id) {
 
 async function createManualLead(lead) {
   return prisma.$transaction(async (transaction) => {
+    // remember which team the lead was uploaded under
+    const uploader = lead.user_id ? await transaction.users.findUnique({ where: { id: lead.user_id }, select: { team_id: true } }) : null;
     const savedLead = await transaction.leads.create({
       data: {
         ...lead,
+        uploaded_team_id: uploader ? uploader.team_id : null,
         country: detectCountry({ country: lead.country, address: lead.address, phone: lead.phone_number, whatsapp: lead.whatsapp_number }) || null,
         source: lead.source || 'Manual Entry',
         status: lead.status || 'new',

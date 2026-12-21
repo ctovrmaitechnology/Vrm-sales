@@ -362,14 +362,16 @@ async function getTeamReport(req, res) {
         : Promise.resolve([]),
     ]);
 
-    const [logToday, logTeam, logAll] = ids.length
+        const [logToday, logTeam, logAll, logTodayTeam] = ids.length
       ? await Promise.all([
-        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, called_at: { gte: day.start, lte: day.end }, ...teamLogFilter }, _count: { _all: true } }),
+        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, called_at: { gte: day.start, lte: day.end } }, _count: { _all: true } }),
         prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, ...teamLogFilter }, _count: { _all: true } }),
         prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids } }, _count: { _all: true } }),
+        prisma.call_log.groupBy({ by: ['user_id'], where: { user_id: { in: ids }, called_at: { gte: day.start, lte: day.end }, ...teamLogFilter }, _count: { _all: true } }),
       ])
-      : [[], [], []];
+      : [[], [], [], []];
     const callsToday = new Map(logToday.map((g) => [g.user_id, g._count._all]));
+    const callsTodayInTeam = new Map(logTodayTeam.map((g) => [g.user_id, g._count._all]));
     const callsInTeam = new Map(logTeam.map((g) => [g.user_id, g._count._all]));
     const callsAllTeams = new Map(logAll.map((g) => [g.user_id, g._count._all]));
 
@@ -403,7 +405,7 @@ async function getTeamReport(req, res) {
       _count: creditAll ? { ...u._count, leads: creditAll.get(u.id) || 0 } : u._count,
       team_name: u.team?.name || null,
       leads_today: (creditToday ? creditToday.get(u.id) : leadsToday.get(u.id)) || 0,
-      calls_today: callsToday.get(u.id) || 0,
+      calls_today: (viewTeam !== undefined && (u.team_id ?? null) !== viewTeam ? callsTodayInTeam : callsToday).get(u.id) || 0,
       calls_team_total: callsInTeam.get(u.id) || 0,
       calls_all_teams: callsAllTeams.get(u.id) || 0,
       left_team: viewTeam !== undefined && (u.team_id ?? null) !== viewTeam,

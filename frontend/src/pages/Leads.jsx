@@ -27,7 +27,7 @@ import Button from '../components/Button';
 import ExcelImportControls from '../components/ExcelImportControls';
 import TablePagination from '../components/TablePagination';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 import useTablePagination from '../hooks/useTablePagination';
 import CategoryDropdown from '../components/CategoryDropdown';
 import FollowupBell from '../components/FollowupBell';
@@ -358,7 +358,7 @@ const Leads = () => {
   const [editingId, setEditingId] = useState(null); // null = add mode, number = edit mode
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistentState('leads:search', '');
 
   const openAddModal = () => {
     setError('');
@@ -410,6 +410,12 @@ const Leads = () => {
     }
     if (!lead.source) {
       setError('Please select a source.');
+      setSaving(false);
+      return;
+    }
+
+    if (String(lead.linkedin_url || '').trim() && !isValidLinkedinUrl(lead.linkedin_url)) {
+      setError('Enter a valid LinkedIn profile URL, like https://www.linkedin.com/in/name (or leave it empty).');
       setSaving(false);
       return;
     }
@@ -503,20 +509,21 @@ const Leads = () => {
 
   const leadTableFilters = useTableFilters(manualLeads, {
     facets: LEAD_FILTERS,
+    persistKey: 'leads',
     dateField: 'created_at',
   });
   const ownerFilterValue = leadTableFilters.facets.find((f) => f.key === 'owner')?.value || '';
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
-  const [sortField, setSortField] = useState('created_at');
-  const [sortOrder, setSortOrder] = useState('desc'); // 'asc' | 'desc'
+  const [sortField, setSortField] = usePersistentState('leads:sortField', 'created_at');
+  const [sortOrder, setSortOrder] = usePersistentState('leads:sortOrder', 'desc'); // 'asc' | 'desc'
 
   // Called / Not Called filter state
-  const [calledFilter, setCalledFilter] = useState(''); // '' | 'called' | 'not_called'
-  const [calledByUserFilter, setCalledByUserFilter] = useState(''); // userId string
-    const [stageFilter, setStageFilter] = useState(''); // '' | interested | not_interested | followup | converted
-    const [countryFilter, setCountryFilter] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [calledFilter, setCalledFilter] = usePersistentState('leads:called', ''); // '' | 'called' | 'not_called'
+  const [calledByUserFilter, setCalledByUserFilter] = usePersistentState('leads:calledBy', ''); // userId string
+    const [stageFilter, setStageFilter] = usePersistentState('leads:stage', ''); // '' | interested | not_interested | followup | converted
+    const [countryFilter, setCountryFilter] = usePersistentState('leads:country', '');
+  const [linkedinFilter, setLinkedinFilter] = useState('');  const [exporting, setExporting] = useState(false);
   const [phoneFilter, setPhoneFilter] = useState('');
   // Inline call-status row state: { [leadId]: { is_called, called_by_user_id, saving } }
   const [rowCallState, setRowCallState] = useState({});
@@ -552,11 +559,15 @@ const Leads = () => {
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.error || 'Failed to save.');
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['manual-leads'] }),
-        queryClient.invalidateQueries({ queryKey: ['users'] }),
-      ]);
+      // show the saved value at once, then refresh the list in the background
+      queryClient.setQueryData(['manual-leads'], (old) => (Array.isArray(old)
+        ? old.map((l) => (l.id === item.id
+          ? { ...l, is_called: state.is_called, called_by_user_id: state.called_by_user_id ? Number(state.called_by_user_id) : null }
+          : l))
+        : old));
       setRowCallState((prev) => { const next = { ...prev }; delete next[item.id]; return next; });
+      queryClient.invalidateQueries({ queryKey: ['manual-leads'] });
+      queryClient.invalidateQueries({ queryKey: ['users'] });
       setNotice(`Call status saved for ${item.full_name || 'lead'}.`);
       setTimeout(() => setNotice(''), 3000);
     } catch (err) {
@@ -680,6 +691,9 @@ const Leads = () => {
     const q = searchTerm.trim().toLowerCase();
     let list = leadTableFilters.filteredItems;
     if (countryFilter) list = list.filter((item) => (item.country || '') === countryFilter);
+    if (linkedinFilter === 'has_url') list = list.filter((item) => isValidLinkedinUrl(item.linkedin_url));
+    else if (linkedinFilter === 'no_url') list = list.filter((item) => !isValidLinkedinUrl(item.linkedin_url));
+    else if (linkedinFilter) list = list.filter((item) => (LINKEDIN_STAGE_MATCH[linkedinFilter] || []).includes(item.linkedin_status));
 
     // Called / Not Called filter
     if (calledFilter === 'called') {
@@ -752,7 +766,7 @@ const Leads = () => {
     }
 
     return list;
-  }, [leadTableFilters.filteredItems, searchTerm, sortField, sortOrder, calledFilter, calledByUserFilter, phoneFilter, stageFilter, countryFilter]);
+  }, [leadTableFilters.filteredItems, searchTerm, sortField, sortOrder, calledFilter, calledByUserFilter, phoneFilter, stageFilter, countryFilter, linkedinFilter]);
 
   const leadPagination = useTablePagination(filteredLeads);
 
@@ -928,7 +942,7 @@ const Leads = () => {
       </div>
 
       {notice && (
-        <div className="dashboard-section" role="status" style={{ marginBottom: '1rem' }}>
+        <div role="status" style={{ position: 'fixed', top: 16, right: 16, zIndex: 1000, maxWidth: 360, padding: '0.75rem 1rem', background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', borderRadius: 10, boxShadow: '0 6px 20px rgba(0,0,0,0.12)', fontSize: '0.9rem' }}>
           {notice}
         </div>
       )}
@@ -1116,6 +1130,18 @@ const Leads = () => {
             </select>
           </div>
 
+          {/* LinkedIn filter */}
+          <div className={`leads-filter-pill ${linkedinFilter ? 'active' : ''}`}>
+            <ExternalLink size={15} color="#0a66c2" />
+            <select
+              value={linkedinFilter}
+              onChange={(e) => { setLinkedinFilter(e.target.value); leadPagination.setPage(1); }}
+              className="leads-filter-select"
+            >
+              {LINKEDIN_FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+
           {/* Country filter */}
           <div className={`leads-filter-pill ${countryFilter ? 'active' : ''}`}>
             <Globe size={15} color="#0f766e" />
@@ -1185,6 +1211,7 @@ const Leads = () => {
               setPhoneFilter('');
               setStageFilter('');
               setCountryFilter('');
+              setLinkedinFilter('');
             }}
             className="leads-reset-btn"
             title="Reset filters"
@@ -1524,7 +1551,7 @@ const Leads = () => {
                       {/* LINKEDIN URL */}
                       <td style={{ padding: '0.5rem 0.6rem', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                          {item.linkedin_url ? (
+                          {isValidLinkedinUrl(item.linkedin_url) ? (
                             <a
                               href={linkedinHref(item.linkedin_url)}
                               target="_blank"
@@ -1535,7 +1562,13 @@ const Leads = () => {
                               Open profile ↗
                             </a>
                           ) : (
-                            <span style={{ color: '#94a3b8' }}>-</span>
+                            <span
+                              style={{ color: '#94a3b8', fontSize: '0.76rem', cursor: 'pointer' }}
+                              title="Click to edit this lead and enter a valid LinkedIn URL"
+                              onClick={() => openEditModal(item)}
+                            >
+                              {String(item.linkedin_url || '').trim() ? 'Enter valid URL' : '-'}
+                            </span>
                           )}
                           <button
                             type="button"
@@ -2258,9 +2291,9 @@ const Leads = () => {
                   marginBottom: '1.25rem',
                   flexWrap: 'wrap',
                 }}>
-                  {viewingLead.linkedin_url && (
+                  {isValidLinkedinUrl(viewingLead.linkedin_url) && (
                     <a
-                      href={viewingLead.linkedin_url}
+                      href={linkedinHref(viewingLead.linkedin_url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
@@ -2378,7 +2411,7 @@ const Leads = () => {
                 </div>
                 <button type="button" onClick={() => setLiMsgLead(null)} style={{ border: 'none', background: 'transparent', fontSize: '1.4rem', lineHeight: 1, cursor: 'pointer', color: '#64748b' }} aria-label="Close">×</button>
               </div>
-              {liMsgLead.linkedin_url && (
+              {isValidLinkedinUrl(liMsgLead.linkedin_url) && (
                 <a href={linkedinHref(liMsgLead.linkedin_url)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginBottom: '0.9rem', color: '#0a66c2', fontWeight: 600, fontSize: '0.85rem', textDecoration: 'none' }}>
                   Open LinkedIn profile ↗
                 </a>

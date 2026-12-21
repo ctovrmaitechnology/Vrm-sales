@@ -1,4 +1,4 @@
-const { getScopeUserIds } = require('../middleware/auth');
+const { getScopeUserIds, leadAccessWhere } = require('../middleware/auth');
 const { PrismaClient } = require('@prisma/client');
 const prisma = require('../prismaClient');
 const { getUnifiedEmailDashboard, getUnifiedWhatsAppDashboard } = require('../unifiedDb');
@@ -242,7 +242,7 @@ async function searchLeadsAndCompanies(req, res) {
             { whatsapp_number: { contains: q, mode: 'insensitive' } },
             { company_name: { contains: q, mode: 'insensitive' } },
           ],
-          ...(scope && { user_id: { in: scope } }),
+          ...(scope && { AND: [leadAccessWhere(req.user, scope)] }),
         },
         include: {
           owner: { select: { id: true, employee_name: true } }

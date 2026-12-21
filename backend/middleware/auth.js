@@ -107,4 +107,35 @@ function authGate(req, res, next) {
   return requireAuth(req, res, next);
 }
 
-module.exports = { ROLES, signToken, requireAuth, requireRole, authGate, getScopeUserIds, inScope };
+// Prisma filter for the leads a user may open and edit (null scope = admin, no filter).
+// Open to: the lead's owner; the person who called it (until it is sent away); the team the lead
+// was uploaded under (until it is sent away); and the owner's team for older leads with no upload team,
+// leads received by transfer, or the team's own uploads.
+function leadAccessWhere(user, scope) {
+  if (scope === null) return {};
+  const or = [{ user_id: user.id }, { called_by_user_id: user.id, transferred_at: null }];
+  if (user.team_id) or.push({ uploaded_team_id: user.team_id, transferred_at: null });
+  or.push({
+    user_id: { in: scope },
+    OR: [
+      { uploaded_team_id: null },
+      { transferred_at: { not: null } },
+      ...(user.team_id ? [{ uploaded_team_id: user.team_id }] : []),
+    ],
+  });
+  return { OR: or };
+}
+
+// Same rule for one lead already loaded (needs user_id, called_by_user_id, uploaded_team_id, transferred_at).
+function canAccessLead(user, scope, lead) {
+  if (scope === null) return true;
+  if (lead.user_id === user.id || (lead.called_by_user_id === user.id && !lead.transferred_at)) return true;
+  if (user.team_id && lead.uploaded_team_id === user.team_id && !lead.transferred_at) return true;
+  if (lead.user_id !== null && lead.user_id !== undefined && scope.includes(lead.user_id)) {
+    return lead.uploaded_team_id === null || lead.uploaded_team_id === undefined
+      || !!lead.transferred_at || lead.uploaded_team_id === user.team_id;
+  }
+  return false;
+}
+
+module.exports = { ROLES, signToken, requireAuth, requireRole, authGate, getScopeUserIds, inScope, leadAccessWhere, canAccessLead };

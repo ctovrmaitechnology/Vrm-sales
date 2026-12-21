@@ -3,7 +3,7 @@ import { Download, Loader2, Play, Square, Upload, Users, Link as LinkIcon, Activ
 import Button from '../components/Button';
 import TablePagination from '../components/TablePagination';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 
 const FACEBOOK_BASE_URL = import.meta.env.VITE_FACEBOOK_BASE_URL || '/facebook-api';
 

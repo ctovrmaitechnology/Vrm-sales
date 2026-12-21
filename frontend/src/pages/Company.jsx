@@ -4,7 +4,7 @@ import { Eye, ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, X, ChevronL
 import Button from '../components/Button';
 import ExcelImportControls from '../components/ExcelImportControls';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 import useTablePagination from '../hooks/useTablePagination';
 import CategoryDropdown from '../components/CategoryDropdown';
 import '../styles/whatsapp.css';
@@ -162,7 +162,7 @@ const Company = () => {
   const [form, setForm] = useState(EMPTY_COMPANY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = usePersistentState('company:search', '');
   const searchInputRef = useRef(null);
 
   useEffect(() => {
@@ -597,6 +597,7 @@ const Company = () => {
 
   const companyTableFilters = useTableFilters(companies, {
     facets: COMPANY_FILTERS,
+    persistKey: 'company',
     dateField: 'created_at',
   });
   const filteredCompanies = useMemo(() => {
