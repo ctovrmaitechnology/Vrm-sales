@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import CampaignProgressWidget from '../components/CampaignProgressWidget';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 import useTablePagination from '../hooks/useTablePagination';
 import HeaderUserMenu from '../components/HeaderUserMenu';
 import '../styles/whatsapp.css';
@@ -140,8 +140,8 @@ const WhatsApp = () => {
   });
   const leads = leadsQuery.data || EMPTY_LIST;
   const [partialFailedTemplate, setPartialFailedTemplate] = useState('');
-  const [searchTerm, setSearchTerm] = useState("");
-  const [activeTab, setActiveTab] = useState('notsent'); // 'notsent' | 'sent'
+  const [searchTerm, setSearchTerm] = usePersistentState('whatsapp:search', '');
+  const [activeTab, setActiveTab] = usePersistentState('whatsapp:tab', 'notsent'); // 'notsent' | 'sent'
   const whatsappFilterConfig = useMemo(() => ({
     facets: [
       {
@@ -185,9 +185,9 @@ const WhatsApp = () => {
         : []),
     ],
 
-    dateField: (lead) => lead.created_at || lead.createdAt,
+    dateField: (lead) => lead.created_at || lead.createdAt,persistKey: 'whatsapp',
   }), [activeTab]);
-  const whatsappFilters = useTableFilters(leads, whatsappFilterConfig);
+  const whatsappFilters = useTableFilters(leads, { ...whatsappFilterConfig, persistKey: 'whatsapp' });
    const isPartialFailedSelected =
     whatsappFilters.facets.find(f => f.key === 'status')?.value === 'partially failed';
 

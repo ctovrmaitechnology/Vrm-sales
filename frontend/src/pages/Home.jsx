@@ -24,7 +24,7 @@ import {
 import Button from '../components/Button';
 import TablePagination from '../components/TablePagination';
 import TableFilters from '../components/TableFilters';
-import useTableFilters from '../hooks/useTableFilters';
+import useTableFilters, { usePersistentState } from '../hooks/useTableFilters';
 import { hasSentWhatsAppTemplate } from '../utils/whatsappStatus';
 import useTablePagination from '../hooks/useTablePagination';
 import HeaderUserMenu from '../components/HeaderUserMenu';

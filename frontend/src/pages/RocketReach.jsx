@@ -378,6 +378,24 @@ const btn = (bg, disabled) => ({
 const lbl = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: V.text };
 const sel = { padding: '0.45rem 0.6rem', border: `1.5px solid ${V.border}`, borderRadius: 8, fontSize: '0.85rem', background: V.surface, color: V.strong };
 
+const pgBtn = (active, disabled) => ({
+  minWidth: 32, padding: '0.3rem 0.55rem', borderRadius: 8, fontSize: '0.82rem', fontWeight: 600,
+  border: `1px solid ${active ? '#2563eb' : V.border}`, background: active ? '#2563eb' : V.surface,
+  color: active ? '#fff' : V.text, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1,
+});
+
+// 1 2 3 ... 9 10 style page list (always shows first, last and the pages around the current one)
+const pageList = (cur, total) => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const set = new Set([1, total, cur - 1, cur, cur + 1]);
+  if (cur <= 3) { set.add(2); set.add(3); set.add(4); }
+  if (cur >= total - 2) { set.add(total - 1); set.add(total - 2); set.add(total - 3); }
+  const nums = [...set].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b);
+  const out = [];
+  nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) out.push('…'); out.push(n); });
+  return out;
+};
+
 async function postJson(path, body) {
   const res = await fetch(apiUrl(path), {
     method: 'POST',
@@ -444,7 +462,10 @@ export default function RocketReach() {
   const [openSec, setOpenSec] = useState({ seniority: true, industry: true, location: true });
 
   const [rows, setRows] = useState([]);
-  const [selected, setSelected] = useState([]);
+    const [selected, setSelected] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [jump, setJump] = useState('');
   const [status, setStatus] = useState('idle'); // idle | parsing | searching | done | error
   const [error, setError] = useState('');
   const [via, setVia] = useState('');
@@ -564,6 +585,7 @@ export default function RocketReach() {
       } else {
         setRows(incoming);
         setSelected([]);
+        setPage(1);
       }
       setNextStart(found.next_start || 0);
       setSkipped(found.skipped || { seen: 0, in_leads: 0 });
@@ -607,8 +629,16 @@ export default function RocketReach() {
   const clearAll = () => setFilters(EMPTY_FILTERS);
 
   const toggleRow = (id) => setSelected((s) => toggleIn(s, id));
-  const allSelected = rows.length > 0 && selected.length === rows.length;
-  const toggleAll = () => setSelected(allSelected ? [] : rows.map((r) => r.id));
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  // "select all" only covers the people shown on this page
+  const allSelected = pageRows.length > 0 && pageRows.every((r) => selected.includes(r.id));
+  const toggleAll = () => {
+    const ids = pageRows.map((r) => r.id);
+    setSelected((s) => (allSelected ? s.filter((id) => !ids.includes(id)) : [...new Set([...s, ...ids])]));
+  };
+  const goToPage = (n) => setPage(Math.min(Math.max(1, Number(n) || 1), totalPages));
 
   const reveal = async () => {
     const ids = rows.filter((r) => selected.includes(r.id) && !r.revealed).map((r) => r.id);
@@ -617,21 +647,35 @@ export default function RocketReach() {
     setRevealing(true);
     setNotice('');
     try {
-      const data = await (await postJson('/api/rocketreach/reveal', { ids })).json();
-      const byId = new Map((data.results || []).map((r) => [r.id, r]));
-      const firstErr = (data.results || []).find((r) => r.error)?.error;
-      let merged = rows.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id) } : r));
-      let dropped = 0;
-      if (onlyPhone) {
-        const before = merged.length;
-        merged = merged.filter((r) => !byId.has(r.id) || r.phone);
-        dropped = before - merged.length;
+      const CHUNK = 10;
+      let current = rows;
+      let droppedTotal = 0;
+      let firstErr = '';
+      let done = 0;
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const part = ids.slice(i, i + CHUNK);
+        const data = await (await postJson('/api/rocketreach/reveal', { ids: part })).json();
+        const results = data.results || [];
+        const byId = new Map(results.map((r) => [r.id, r]));
+        firstErr = firstErr || results.find((r) => r.error)?.error || '';
+        let merged = current.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id) } : r));
+        if (onlyPhone) {
+          const before = merged.length;
+          merged = merged.filter((r) => !byId.has(r.id) || r.phone || r.rate_limited || r.error === 'Lookup failed');
+          droppedTotal += before - merged.length;
+        }
+        current = merged;
+        setRows(merged);
+        markSeen(results.filter((r) => !r.rate_limited && r.error !== 'Lookup failed').map((r) => r.id));
+        setSelected((s) => s.filter((id) => merged.some((r) => r.id === id)));
+        done += part.length;
+        setNotice(`Revealed ${done} of ${ids.length}...`);
+        if (results.some((r) => r.rate_limited)) break;
       }
-      setRows(merged);
-      markSeen([...byId.keys()]);
-      setSelected((s) => s.filter((id) => merged.some((r) => r.id === id)));
-      if (onlyPhone && dropped) setNotice(`${dropped} people removed because no phone number was found.`);
+      if (firstErr && /limit/i.test(firstErr)) setNotice(firstErr);
+      else if (onlyPhone && droppedTotal) setNotice(`${droppedTotal} people removed because no phone number was found.`);
       else if (firstErr) setNotice(firstErr);
+      else setNotice('');
     } catch (err) {
       setNotice(err.message);
     } finally {
@@ -839,6 +883,31 @@ export default function RocketReach() {
           {status === 'done' && rows.length === 0 && <div style={{ padding: '2rem 1rem', color: V.muted, textAlign: 'center' }}>No people matched. Remove a filter or try a broader search.</div>}
 
           {status === 'done' && rows.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '0.5rem 0.9rem', borderBottom: `1px solid ${V.border}`, fontSize: '0.82rem', color: V.text }}>
+              <label style={{ ...lbl, fontWeight: 500 }}>
+                Rows per page
+                <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="Rows per page" style={sel}>
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <span style={{ color: V.muted }}>
+                {(safePage - 1) * pageSize + 1}-{Math.min(safePage * pageSize, rows.length)} of {rows.length}
+              </span>
+              <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                <button type="button" style={pgBtn(false, safePage === 1)} disabled={safePage === 1} onClick={() => goToPage(safePage - 1)}>‹ Prev</button>
+                {pageList(safePage, totalPages).map((p, i) => (p === '…'
+                  ? <span key={`gap-${i}`} style={{ padding: '0 4px', color: V.muted }}>…</span>
+                  : <button key={p} type="button" style={pgBtn(p === safePage, false)} onClick={() => goToPage(p)}>{p}</button>))}
+                <button type="button" style={pgBtn(false, safePage === totalPages)} disabled={safePage === totalPages} onClick={() => goToPage(safePage + 1)}>Next ›</button>
+                <form onSubmit={(e) => { e.preventDefault(); goToPage(jump); setJump(''); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 6 }}>
+                  Go to
+                  <input value={jump} onChange={(e) => setJump(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder={String(safePage)} aria-label="Go to page" style={{ ...sel, width: 52, padding: '0.3rem 0.4rem' }} />
+                </form>
+              </span>
+            </div>
+          )}
+
+          {status === 'done' && rows.length > 0 && (
             <div style={{ maxHeight: 'calc(100vh - 300px)', overflow: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
                 <thead>
@@ -852,7 +921,7 @@ export default function RocketReach() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                 {pageRows.map((r) => (
                     <tr key={r.id} style={{ borderTop: `1px solid ${V.border}`, background: selected.includes(r.id) ? V.accent : 'transparent' }}>
                       <td style={{ padding: '10px' }}>
                         <input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onChange={() => toggleRow(r.id)} />

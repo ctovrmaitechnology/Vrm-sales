@@ -344,6 +344,13 @@ async function revealContacts(req, res) {
       out.push({ id, email, phone, revealed: Boolean(email || phone), error: email || phone ? undefined : 'No contact found' });
     } catch (error) {
       console.error('[RocketReach] lookup failed for', id, error.response?.status, JSON.stringify(error.response?.data || error.message));
+      if (error.response?.status === 429) {
+        // RocketReach hourly limit: stop here instead of failing every remaining person
+        const mins = Math.ceil((Number(error.response?.data?.wait) || 0) / 60);
+        out.push({ id, email: '', phone: '', revealed: false, rate_limited: true,
+          error: `RocketReach hourly lookup limit reached.${mins ? ` Try again in about ${mins} minute${mins > 1 ? 's' : ''}.` : ' Try again later.'}` });
+        break;
+      }
       out.push({ id, email: '', phone: '', revealed: false, error: 'Lookup failed' });
     }
   }

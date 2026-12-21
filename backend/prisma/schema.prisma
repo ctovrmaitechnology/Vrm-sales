@@ -52,6 +52,7 @@ model leads {
   is_called         Boolean         @default(false)
   called_by_user_id Int?
   called_team_id    Int?
+  uploaded_team_id  Int?
   called_at         DateTime?       @db.Timestamptz(6)
   transferred_at            DateTime?       @db.Timestamptz(6)
   transferred_from_user_id  Int?

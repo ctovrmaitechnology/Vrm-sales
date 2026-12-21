@@ -4,7 +4,7 @@ const xlsx = require('xlsx');
 const { PrismaClient } = require('@prisma/client');
 const prisma = require('../prismaClient');
 const { getLeadByEmail, upsertUnifiedLead, updateLeadFields, updateUnifiedLeadStatus, getAllActiveLeads, getCompanyEmailContacts, getManualLeads, getActiveUserById, createManualLead, updateManualLead, recordEmailHistory, upsertEmailLead, upsertWhatsAppLead, syncCompanyWhatsAppLead, deleteUnifiedLead, getUnifiedLeadByIdentifier, updateEmailLeadStatus, updateUnifiedLeadEmailStatus } = require('../unifiedDb');
-const { getScopeUserIds, inScope } = require('../middleware/auth');
+const { getScopeUserIds, inScope, leadAccessWhere, canAccessLead } = require('../middleware/auth');
 const { cleanFollowUpNote } = require('../services/geminiService');
 const ExcelJS = require('exceljs');
 const { findProductColumn, normalizeLeadProduct, normalizeCountry, detectCountry } = require('../utils/helpers');
@@ -249,10 +249,10 @@ async function getAllLeads(req, res) {
 // Checks that the signed-in user may touch this lead. Returns the lead's owner info,
 // or sends the 404/403 response itself and returns null.
 async function authorizeLead(req, res, id) {
-  const lead = await prisma.leads.findUnique({ where: { id }, select: { id: true, user_id: true } });
+  const lead = await prisma.leads.findUnique({ where: { id }, select: { id: true, user_id: true, called_by_user_id: true, uploaded_team_id: true, transferred_at: true } });
   if (!lead) { res.status(404).json({ error: 'Lead not found.' }); return null; }
   const scope = await getScopeUserIds(req.user);
-  if (!inScope(scope, lead.user_id)) {
+  if (!canAccessLead(req.user, scope, lead)) {
     // a lead this team sent away stays visible but read-only
     const sent = scope
       ? await prisma.lead_transfers.findFirst({ where: { lead_id: id, from_user_id: { in: scope } }, select: { id: true } }).catch(() => null)
@@ -269,7 +269,12 @@ async function authorizeLead(req, res, id) {
 
 async function getManualLeadsController(req, res) {
   try {
-    res.json(await getManualLeads(await getScopeUserIds(req.user)));
+    const scope = await getScopeUserIds(req.user);
+    const startedAt = Date.now();
+    const rows = await getManualLeads(scope, { where: leadAccessWhere(req.user, scope), can: (lead) => canAccessLead(req.user, scope, lead) });
+    const took = Date.now() - startedAt;
+    if (took > 500) console.log(`[manual-leads] ${rows.length} rows in ${took} ms for user ${req.user.id}`);
+    res.json(rows);
   } catch (err) {
     console.error("Failed to fetch manually added leads:", err.message);
     res.status(500).json({ error: "Failed to fetch manually added leads" });
@@ -1058,7 +1063,7 @@ async function deleteManualLeadController(req, res) {
 // Super Admin and Admin retain their existing wider access.
 const scope = await getScopeUserIds(req.user);
 
-if (!inScope(scope, lead.user_id)) {
+if (!canAccessLead(req.user, scope, lead)) {
   return res.status(403).json({
     error: 'You can only delete leads belonging to yourself or your team.'
   });
@@ -1280,7 +1285,7 @@ async function getLeadFollowups(req, res) {
       where: {
         followup_date: { gte: new Date(`${today}T00:00:00.000Z`) },
         OR: [{ lead_status: null }, { lead_status: { not: 'converted' } }],
-        ...(scope && { user_id: { in: scope } }),
+        ...(scope && { AND: [leadAccessWhere(req.user, scope)] }),
       },
       orderBy: [{ followup_date: 'asc' }, { followup_set_at: 'asc' }],
       take: 300,
@@ -1321,7 +1326,7 @@ async function exportManualLeads(req, res) {
     if (!ids.length) return res.status(400).json({ error: 'No leads to export.' });
     const scope = await getScopeUserIds(req.user);
     const where = { id: { in: ids } };
-    if (scope !== null) where.user_id = { in: scope };
+    if (scope !== null) where.AND = [leadAccessWhere(req.user, scope)];
     const rows = await prisma.leads.findMany({
       where,
       select: {
